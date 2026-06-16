@@ -1,0 +1,12 @@
+---
+description: 保护登录页 UI，Agent 改造不得修改 LoginView
+globs:
+  - vue-ep-frontend/src/features/auth/views/LoginView.vue
+alwaysApply: true
+---
+
+# 登录页 UI 保护
+
+- **禁止**修改 `vue-ep-frontend/src/features/auth/views/LoginView.vue` 的 template、style 与布局（青金深色主题）。
+- 登录相关 API（`login` / `register` / `logout`）仅允许修 bug，不得为 Agent 功能改动登录页视觉。
+- Agent、图谱、对话等改造应限于 `ChatView.vue`、`GraphView.vue`、后端与 `api/index.js` 中的非登录接口。
