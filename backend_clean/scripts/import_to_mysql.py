@@ -2,7 +2,6 @@
 import json
 import pymysql
 from core.config import Config
-import re
 
 def init_mysql_graph():
     print("⏳ 连接 MySQL 数据库...")

@@ -1,6 +1,5 @@
 """Agent 可调用的业务能力封装，复用 utils / 图谱 / 路线等既有实现。"""
 
-import json
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 

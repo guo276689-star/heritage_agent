@@ -683,6 +683,16 @@ def apply_marker_intros(markers: list, city: str = None) -> None:
 # 5. 图像识别（带自定义 Prompt）
 # ================================================================
 
+def strip_thinking_text(text: str) -> str:
+    """移除视觉/推理模型输出中的 <think> 思考段与 <answer> 包装标签。"""
+    if not text:
+        return ''
+    cleaned = re.sub(r'<think\b[^>]*>.*?</think\s*>', '', text, flags=re.S | re.I)
+    cleaned = re.sub(r'<think\b[^>]*>.*$', '', cleaned, flags=re.S | re.I)
+    cleaned = re.sub(r'</?answer\b[^>]*>', '', cleaned, flags=re.I)
+    return cleaned.strip()
+
+
 def understand_image(img_b64, prompt):
     """讯飞图像理解。成功返回文本；失败返回带【原始错误】前缀的说明（便于前端/日志排查）。"""
     result = {'text': '', 'error': None}
@@ -724,7 +734,7 @@ def understand_image(img_b64, prompt):
     ws.run_forever(sslopt={'cert_reqs': ssl.CERT_NONE})
     if result['error'] and not result['text']:
         return f'【识图失败】【原始错误】{result["error"]}'
-    return result['text']
+    return strip_thinking_text(result['text'])
 
 
 def understand_video(video_b64: str, prompt: str, mime_type: str = 'video/mp4') -> tuple[str, str]:
@@ -739,49 +749,52 @@ def understand_video(video_b64: str, prompt: str, mime_type: str = 'video/mp4') 
         logger.error('openai 包未安装，请执行 pip install openai')
         return '', '服务端未安装 openai 依赖，请执行 pip install openai'
 
-    api_key = _dashscope_api_key()
+    api_key = (Config.VIDEO_API_KEY or _dashscope_api_key()).strip()
     if not api_key:
-        logger.error('DASHSCOPE_API_KEY 未配置或无效')
+        logger.error('VIDEO_API_KEY / DASHSCOPE_API_KEY 未配置或无效')
         return '', (
-            'DASHSCOPE_API_KEY 未配置。请在 backend_clean/.env 中设置百炼控制台创建的 API Key'
+            '视频理解 API Key 未配置。请在 backend_clean/.env 中设置 VIDEO_API_KEY'
+            '（或 DASHSCOPE_API_KEY）'
         )
 
+    base_url = (Config.VIDEO_BASE_URL or Config.DASHSCOPE_BASE_URL).strip()
     client = OpenAI(
         api_key=api_key,
-        base_url=Config.DASHSCOPE_BASE_URL,
+        base_url=base_url,
     )
 
     try:
+        video_part = {
+            'type': 'video_url',
+            'video_url': {'url': f'data:{mime_type};base64,{video_b64}'},
+        }
+        # fps 是百炼 Qwen-VL 的采样参数；智谱等 OpenAI 兼容服务不需要
+        if 'dashscope' in base_url:
+            video_part['fps'] = 2
+
         completion = client.chat.completions.create(
             model=Config.VIDEO_MODEL,
             messages=[
                 {
                     'role': 'user',
-                    'content': [
-                        {
-                            'type': 'video_url',
-                            'video_url': {'url': f'data:{mime_type};base64,{video_b64}'},
-                            'fps': 2,
-                        },
-                        {'type': 'text', 'text': prompt},
-                    ],
+                    'content': [video_part, {'type': 'text', 'text': prompt}],
                 }
             ],
         )
-        text = (completion.choices[0].message.content or '').strip()
+        text = strip_thinking_text(completion.choices[0].message.content or '')
         if not text:
-            return '', '百炼返回内容为空，请换较短视频重试'
+            return '', '模型返回内容为空，请换较短视频重试'
         return text, ''
     except Exception as e:
         logger.error('understand_video 调用失败: %s', e)
         err = str(e)
         if '401' in err or 'invalid_api_key' in err.lower() or 'Incorrect API key' in err:
             return '', (
-                '百炼 API Key 无效（401）。请在阿里云 DashScope 控制台确认 Key 是否启用、'
-                '是否复制完整，或重新创建后更新 backend_clean/.env 中的 DASHSCOPE_API_KEY'
+                '视频理解 API Key 无效（401）。请确认 backend_clean/.env 中的 '
+                'VIDEO_API_KEY（或 DASHSCOPE_API_KEY）是否启用、复制完整。'
             )
         if '429' in err:
-            return '', '百炼请求过于频繁（429），请稍后再试'
+            return '', '视频理解请求过于频繁（429），请稍后再试'
         return '', f'视频理解调用失败：{err[:240]}'
 
 
@@ -1771,7 +1784,7 @@ def _zhipu_describe_image(b64_img):
             ]
         }],
         "temperature": 0.3,
-        "max_tokens": 512
+        "max_tokens": 2048
     }
 
     try:
@@ -1782,8 +1795,9 @@ def _zhipu_describe_image(b64_img):
             logger.error("GLM-4V 图像分析失败: %s", err_msg)
             return ""
         content = resp_json.get("choices", [{}])[0].get("message", {}).get("content", "")
-        logger.info("GLM-4V 参考图分析完成，长度 %d", len(content))
-        return content.strip()
+        content = strip_thinking_text(content)
+        logger.info("视觉模型参考图分析完成，长度 %d", len(content))
+        return content
     except Exception as e:
         logger.warning("GLM-4V 图像分析异常: %s", e)
         return ""
@@ -1876,8 +1890,8 @@ def iter_zhipu_art_generation(prompt, b64_img=None):
     combined_prompt = prompt
 
     if b64_img:
-        yield {'type': 'progress', 'stage': 'glm_start', 'text': 'GLM-4V 正在分析参考图中的非遗文化元素…'}
-        logger.info('检测到参考图，调用 GLM-4V 分析图像特征...')
+        yield {'type': 'progress', 'stage': 'glm_start', 'text': '视觉模型正在分析参考图中的非遗文化元素…'}
+        logger.info('检测到参考图，调用视觉模型分析图像特征...')
         img_desc = _zhipu_describe_image(b64_img)
         if img_desc:
             excerpt = img_desc if len(img_desc) <= 100 else img_desc[:100] + '…'
@@ -1896,9 +1910,9 @@ def iter_zhipu_art_generation(prompt, b64_img=None):
         else:
             yield {'type': 'progress', 'stage': 'glm_skip', 'text': '参考图分析未完成，将仅按文字创意生成'}
     else:
-        yield {'type': 'progress', 'stage': 'text_only', 'text': '未提供参考图，CogView-4 将按文字创意直接生成'}
+        yield {'type': 'progress', 'stage': 'text_only', 'text': '未提供参考图，图像模型将按文字创意直接生成'}
 
-    yield {'type': 'progress', 'stage': 'cogview_start', 'text': 'CogView-4 正在绘制焕新艺术品…'}
+    yield {'type': 'progress', 'stage': 'cogview_start', 'text': '图像模型正在绘制焕新艺术品…'}
 
     model = Config.ZHIPU_IMAGE_MODEL
     quality = 'hd' if len(combined_prompt.strip()) > 60 else 'standard'

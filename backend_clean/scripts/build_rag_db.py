@@ -1,7 +1,5 @@
 # build_rag_db.py
 import re
-import os
-from langchain_community.document_loaders import TextLoader
 from langchain_core.documents import Document
 from langchain_community.vectorstores import Chroma
 from langchain_huggingface import HuggingFaceEmbeddings

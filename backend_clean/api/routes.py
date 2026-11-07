@@ -29,7 +29,6 @@ from features.map.direction import plan_direction
 from features.revive.artwork import save_user_artwork
 from shared.utils import (
     sync_spark_call,
-    stream_chat_with_llm,
     audio_to_text,
     understand_image,
     understand_video,
@@ -723,7 +722,7 @@ def analyze_source_video():
     if not ai_analysis:
         return jsonify({
             'status': 'error',
-            'msg': video_err or '视频理解失败，请检查 DASHSCOPE_API_KEY 配置或重试',
+            'msg': video_err or '视频理解失败，请检查 VIDEO_API_KEY（或 DASHSCOPE_API_KEY）配置或重试',
         }), 500
 
     # 解析多条【非遗条目】，每条独立查高德，最终合并去重
@@ -1207,8 +1206,7 @@ def get_location():
     geo = resolve_geo_from_lnglat(gps_lng, gps_lat)
     if geo.get('status') == 'success' and geo.get('city'):
         return jsonify(geo)
-    # # 已注释：GPS 失败不再回退 IP
-    # ip_geo = resolve_amap_ip_location(get_client_ip_from_request(request))
+    # GPS 失败不再回退 IP
     return jsonify(geo), 400
 
 

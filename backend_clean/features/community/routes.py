@@ -4,7 +4,6 @@ import logging
 from datetime import datetime
 
 from flask import Blueprint, request, jsonify
-from werkzeug.security import generate_password_hash
 
 from core.auth_utils import auth_required, admin_required, get_current_user
 from core.exts import db
