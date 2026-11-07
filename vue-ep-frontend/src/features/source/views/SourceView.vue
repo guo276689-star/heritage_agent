@@ -56,7 +56,7 @@
               hint="可选，帮助 AI 更准确识别"
               @text="voiceHint = $event"
             />
-            <p v-if="voiceHint" class="voice-hint-text">🎤 {{ voiceHint }}</p>
+            <p v-if="voiceHint" class="voice-hint-text">{{ voiceHint }}</p>
 
             <el-button
               type="primary" size="large" :loading="loading"
@@ -148,7 +148,7 @@
           <el-card shadow="never" class="result-card">
             <template #header>
               <div class="result-header">
-                <span class="rh-avatar">{{ mode === 'video' ? '🎬' : '🏮' }}</span>
+                <span class="rh-avatar" aria-hidden="true">遗</span>
                 <span class="rh-title">
                   非遗星火向导 · {{ mode === 'video' ? '视频分析报告' : '识别报告' }}
                 </span>

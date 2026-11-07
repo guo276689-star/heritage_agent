@@ -36,7 +36,7 @@
         </div>
       </div>
       <div class="search-wrap">
-        <span class="hint-text">🖱 拖拽旋转 · 滚轮缩放</span>
+        <span class="hint-text">拖拽旋转 · 滚轮缩放</span>
         <el-autocomplete
           v-model="searchKeyword"
           class="graph-search-input"
@@ -675,7 +675,7 @@ function dispose() {
 .stat-edges { background: linear-gradient(135deg, #c9a84c, #a8842a); box-shadow: 0 4px 14px rgba(201,168,76,0.4); }
 .stat-icon  { font-size: 22px; color: rgba(255,255,255,0.75); flex-shrink: 0; }
 .stat-body  { display: flex; flex-direction: column; gap: 1px; }
-.stat-value { font-size: 20px; font-weight: 800; color: #fff; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.stat-value { font-size: 20px; font-weight: 600; color: #fff; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .stat-label { font-size: 11px; color: rgba(255,255,255,0.75); letter-spacing: 0.5px; }
 
 .graph-toolbar {
@@ -727,7 +727,7 @@ function dispose() {
   0%   { transform: scale(0.3); opacity: 1; }
   100% { transform: scale(1.2); opacity: 0; }
 }
-.loading-text { color: var(--color-text-muted); font-size: 13px; letter-spacing: 2px; }
+.loading-text { color: var(--color-text-muted); font-size: 13px; letter-spacing: 0.4px; }
 
 .node-tooltip {
   position: absolute; z-index: 30; pointer-events: none;

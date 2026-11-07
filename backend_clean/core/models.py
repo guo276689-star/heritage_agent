@@ -43,6 +43,8 @@ class ChatSession(db.Model):
     user_id    = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     title      = db.Column(db.String(100), default='新的对话')
     created_at = db.Column(db.DateTime, default=datetime.now)
+    # 会话级 Agent 记忆（研学目标 / 站点 / 近期问句），JSON 文本
+    memory_json = db.Column(db.Text, nullable=True)
 
     messages = db.relationship('ChatHistory', backref='session', lazy=True, cascade='all, delete-orphan')
 

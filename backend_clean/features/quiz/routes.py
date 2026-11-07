@@ -20,7 +20,7 @@ quiz_bp = Blueprint('quiz', __name__, url_prefix='/api')
 
 def _get_db_conn():
     return pymysql.connect(
-        host=Config.DB_HOST, port=Config.DB_PORT, user=Config.DB_USER,
+        host=Config.DB_HOST, user=Config.DB_USER,
         password=Config.DB_PASS, database=Config.DB_NAME,
         charset='utf8mb4', cursorclass=pymysql.cursors.DictCursor
     )

@@ -107,10 +107,10 @@
       <template #header>
         <div class="checkin-dialog-hero">
           <div class="checkin-dialog-hero-inner">
-            <div class="checkin-dialog-hero-icon">📍</div>
+            <div class="checkin-dialog-hero-icon" aria-hidden="true"><el-icon :size="22"><Location /></el-icon></div>
             <div>
               <div class="checkin-dialog-hero-title">打卡非遗地点</div>
-              <div class="checkin-dialog-hero-sub">记录您与非遗文化的美好相遇</div>
+              <div class="checkin-dialog-hero-sub">上传现场照片，提交审核</div>
             </div>
           </div>
           <button class="checkin-dialog-close" @click="checkinDialogVisible = false">×</button>
@@ -133,7 +133,7 @@
 
         <!-- 坐标定位 -->
         <div class="form-field">
-          <div class="field-label">📡 坐标定位</div>
+          <div class="field-label">坐标定位</div>
           <div class="coord-input-row">
             <el-input v-model.number="checkinForm.longitude" placeholder="经度" class="coord-input" />
             <span class="coord-sep-icon">⇌</span>
@@ -157,7 +157,7 @@
 
         <!-- 地点地址 -->
         <div class="form-field">
-          <div class="field-label">🏠 详细地址 <span class="field-optional">（可选）</span></div>
+          <div class="field-label">详细地址 <span class="field-optional">（可选）</span></div>
           <el-input
             v-model="checkinForm.site_address"
             placeholder="地址将在定位后自动填入，也可手动输入"
@@ -237,7 +237,7 @@
           <div class="detail-hero-overlay"></div>
           <button class="detail-close-btn" @click="detailVisible = false">×</button>
           <div class="detail-hero-content">
-            <div class="detail-hero-badge">📌 非遗打卡</div>
+            <div class="detail-hero-badge">非遗打卡</div>
             <h2 class="detail-hero-title">{{ detailItem.site_name }}</h2>
             <div class="detail-hero-meta">
               <span class="detail-hero-meta-item">
@@ -281,7 +281,7 @@
 
           <div class="detail-comment-list" v-loading="commentLoading">
             <div v-if="comments.length === 0 && !commentLoading" class="detail-no-comment">
-              <span>暂无评论，来说点什么吧 👋</span>
+              <span>暂无评论</span>
             </div>
             <div v-for="c in comments" :key="c.id" class="detail-comment-item">
               <el-avatar :size="32" class="detail-comment-avatar">
@@ -393,7 +393,7 @@ function buildCheckinPopupHtml(pin) {
   const name = escapeMapHtml(pin.site_name)
   const addr = escapeMapHtml(pin.address)
   const addrBlock = addr
-    ? `<p class="checkin-popup-addr"><span aria-hidden="true">📍</span>${addr}</p>`
+    ? `<p class="checkin-popup-addr">${addr}</p>`
     : ''
   const descSnippet = truncateCheckinDesc(pin.description)
   const descBlock = descSnippet
@@ -710,38 +710,20 @@ async function loadMyCheckins(page = 1) {
 const statusLabel = (s) => ({ 0: '待审核', 1: '已通过', 2: '已拒绝' }[s] || '未知')
 const statusType  = (s) => ({ 0: 'warning', 1: 'success', 2: 'danger' }[s] || 'info')
 
-const loadAmapScript = () => new Promise((resolve, reject) => {
-  if (typeof window.AMap !== 'undefined') {
-    resolve()
-    return
-  }
-  const key = import.meta.env.VITE_AMAP_KEY || ''
-  const securityJsCode = import.meta.env.VITE_AMAP_SECURITY_JS_CODE || ''
-  if (!key) {
-    reject(new Error('VITE_AMAP_KEY is missing'))
-    return
-  }
-  if (securityJsCode) {
-    window._AMapSecurityConfig = { securityJsCode }
-  }
-  const script = document.createElement('script')
-  script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}`
-  script.onload = resolve
-  script.onerror = () => reject(new Error('AMap script load failed'))
-  document.head.appendChild(script)
-})
-
 // ── 挂载高德地图 ─────────────────────────────────────────────
 onMounted(async () => {
   loadCheckins()
   loadMyCheckins()
   await nextTick()
-  try {
-    await loadAmapScript()
+  if (typeof window.AMap !== 'undefined') {
     initMap()
-  } catch (err) {
-    console.error(err)
-    ElMessage.error('高德地图未配置，请设置 VITE_AMAP_KEY')
+  } else {
+    // 动态加载高德地图 JS
+    const key = window.__AMAP_KEY__ || '6093701a8f925e7ac1af1156c7c5c30a'
+    const script = document.createElement('script')
+    script.src = `https://webapi.amap.com/maps?v=2.0&key=${key}`
+    script.onload = () => initMap()
+    document.head.appendChild(script)
   }
 })
 </script>

@@ -1,7 +1,5 @@
 <template>
   <div class="heritage-loading" :class="`heritage-loading--${variant}`">
-    <div class="heritage-loading__glow" aria-hidden="true" />
-
     <div class="heritage-loading__hero">
       <div class="heritage-loading__ring" aria-hidden="true">
         <span class="heritage-loading__ring-track" />
@@ -53,21 +51,21 @@ const props = defineProps({
 
 const VARIANT_CONFIG = {
   'map-ip': {
-    title: '正在定位您的位置',
-    subtitle: '根据 IP 检索周边非遗地标与星火向导介绍…',
-    steps: ['获取网络位置', '匹配城市非遗资源', '生成地图标注'],
+    title: '正在定位',
+    subtitle: '读取浏览器坐标，检索同城非遗相关地标…',
+    steps: ['获取精确定位', '匹配城市地标', '写入地图标注'],
     icon: Location,
   },
   'image-source': {
-    title: 'AI 识图分析中',
-    subtitle: '识别非遗技艺、匹配发源地并在地图上打点…',
-    steps: ['解析画面内容', '检索非遗知识库', '标注地图坐标'],
+    title: '识图分析中',
+    subtitle: '识别非遗条目，匹配发源地并在地图打点…',
+    steps: ['解析画面', '检索知识库', '标注地图坐标'],
     icon: Picture,
   },
   'video-source': {
     title: '视频理解中',
-    subtitle: '逐帧分析非遗内容，通常需要 30–90 秒，请稍候…',
-    steps: ['读取视频帧', '多模态内容理解', '生成溯源与地标'],
+    subtitle: '分析视频中的非遗内容，约需 30–90 秒…',
+    steps: ['读取视频帧', '内容理解', '生成溯源与地标'],
     icon: VideoPlay,
   },
 }
@@ -97,36 +95,13 @@ onUnmounted(() => {
   position: relative;
   padding: 22px 18px 20px;
   border-radius: var(--radius-md);
-  background: linear-gradient(145deg, rgba(28, 31, 39, 0.95) 0%, rgba(22, 25, 32, 0.98) 100%);
-  border: 1px solid rgba(61, 158, 140, 0.22);
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border);
   overflow: hidden;
 }
 
 .heritage-loading--video-source {
   border-color: rgba(201, 168, 76, 0.28);
-}
-
-.heritage-loading__glow {
-  position: absolute;
-  top: -40%;
-  left: 50%;
-  width: 120%;
-  height: 80%;
-  transform: translateX(-50%);
-  background: radial-gradient(
-    ellipse at center,
-    rgba(61, 158, 140, 0.12) 0%,
-    transparent 70%
-  );
-  pointer-events: none;
-}
-
-.heritage-loading--video-source .heritage-loading__glow {
-  background: radial-gradient(
-    ellipse at center,
-    rgba(201, 168, 76, 0.1) 0%,
-    transparent 70%
-  );
 }
 
 .heritage-loading__hero {
@@ -253,13 +228,13 @@ onUnmounted(() => {
 
 .heritage-loading__step.active .heritage-loading__step-dot {
   background: var(--color-accent-teal);
-  box-shadow: 0 0 8px rgba(61, 158, 140, 0.55);
+  /* no glow */
   animation: hl-dot-pulse 1.4s ease-in-out infinite;
 }
 
 .heritage-loading--video-source .heritage-loading__step.active .heritage-loading__step-dot {
   background: var(--color-accent-gold);
-  box-shadow: 0 0 8px rgba(201, 168, 76, 0.45);
+  /* no glow */
 }
 
 .heritage-loading__step-text {

@@ -4,17 +4,26 @@ import unittest
 
 from features.agent.parse import (
     AGENT_PATH_LABELS,
+    append_grounding_block,
+    build_grounded_places_answer,
+    build_soft_prior_hint,
     enforce_suggest_path,
     extract_heritage_search_query,
     extract_place_search_args,
+    extract_study_tour_args,
     infer_suggest_path,
     normalize_agent_suggest_links,
     parse_tool_call,
+    parse_tool_call_with_validation,
     should_hint_graph,
     should_hint_heritage_kb,
     should_hint_location,
+    should_plan_study_tour,
     summarize_tool_result,
 )
+from features.agent.engine import HeritageAgent
+from features.agent.memory import empty_memory
+from features.agent.schema import format_tool_catalog, validate_tool_args
 
 
 class TestParseToolCall(unittest.TestCase):
@@ -46,6 +55,96 @@ class TestParseToolCall(unittest.TestCase):
         text = '<tool_call>{not json}</tool_call>'
         self.assertIsNone(parse_tool_call(text))
 
+    def test_repair_trailing_comma(self):
+        text = (
+            '<tool_call>\n'
+            '{"tool": "search_heritage", "args": {"query": "粤剧",}}\n'
+            '</tool_call>'
+        )
+        parsed = parse_tool_call(text)
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed[0], 'search_heritage')
+
+    def test_validate_missing_required(self):
+        text = '<tool_call>{"tool": "search_heritage", "args": {}}</tool_call>'
+        v = parse_tool_call_with_validation(text)
+        self.assertFalse(v['ok'])
+        self.assertEqual(v['tool'], 'search_heritage')
+        self.assertIn('query', v['error'])
+
+    def test_validate_ok(self):
+        text = '<tool_call>{"tool": "search_heritage", "args": {"query": "粤剧"}}</tool_call>'
+        v = parse_tool_call_with_validation(text)
+        self.assertTrue(v['ok'])
+        self.assertEqual(v['args']['query'], '粤剧')
+
+
+class TestSoftPriorAndStudyTour(unittest.TestCase):
+    def test_soft_prior_not_empty_for_kb(self):
+        hint = build_soft_prior_hint('粤剧是什么')
+        self.assertIn('软提示', hint)
+        self.assertIn('search_heritage', hint)
+
+    def test_study_tour_detect(self):
+        self.assertTrue(should_plan_study_tour('帮我安排汕头半天英歌舞研学'))
+        self.assertFalse(should_plan_study_tour('安排一下晚饭'))  # 无非遗语境
+        args = extract_study_tour_args('帮我安排广州半天粤剧研学')
+        self.assertIn('广州', args['city'])
+        self.assertEqual(args['hours'], 4.0)
+
+    def test_study_tour_suggest_map(self):
+        pad = [{'tool': 'plan_study_tour', 'result': {'ok': True, 'itinerary': []}}]
+        self.assertEqual(infer_suggest_path('安排行程', pad), '/map')
+
+    def test_schema_catalog_has_study_tour(self):
+        cat = format_tool_catalog()
+        self.assertIn('plan_study_tour', cat)
+        self.assertIn('lng', cat)  # 空间 Agent：search_places / plan_study_tour 含坐标
+
+    def test_plan_route_schema_dest_required_origin_optional(self):
+        ok, args, err = validate_tool_args(
+            'plan_route',
+            {'dest_lng': 116.7, 'dest_lat': 23.3, 'mode': 'walking'},
+        )
+        self.assertTrue(ok, err)
+        self.assertEqual(args['dest_lng'], 116.7)
+
+    def test_validate_hours_coerce(self):
+        ok, args, err = validate_tool_args('plan_study_tour', {'hours': '4', 'theme': '英歌舞'})
+        self.assertTrue(ok)
+        self.assertEqual(args['hours'], 4.0)
+        self.assertEqual(err, '')
+
+
+class TestGrounding(unittest.TestCase):
+    def test_append_grounding_from_heritage(self):
+        pad = [{
+            'tool': 'search_heritage',
+            'result': {'ok': True, 'context': '【非遗项目科普】粤剧是广东传统戏曲'},
+        }]
+        out = append_grounding_block('粤剧历史悠久。', pad)
+        self.assertIn('**依据**', out)
+        self.assertIn('百科检索', out)
+
+    def test_grounded_places_uses_tool_markers_only(self):
+        pad = [{
+            'tool': 'search_places',
+            'result': {
+                'ok': True,
+                'city': '汕头市',
+                'keyword': '美食',
+                'loc_source': 'gps_around',
+                'markers': [
+                    {'base_name': '单元测试店甲', 'type': '餐饮服务', 'address': '路1', 'distance_m': 50},
+                    {'base_name': '单元测试店乙', 'type': '餐饮服务', 'address': '路2', 'distance_m': 80},
+                ],
+            },
+        }]
+        out = build_grounded_places_answer(pad)
+        self.assertIn('单元测试店甲', out)
+        self.assertIn('单元测试店乙', out)
+        self.assertIn('高德', out)
+
 
 class TestGraphHint(unittest.TestCase):
     def test_hint_keywords(self):
@@ -61,7 +160,7 @@ class TestPlaceSearchArgs(unittest.TestCase):
     def test_extract_shadow_puppet(self):
         args = extract_place_search_args('皮影戏在哪里？')
         self.assertEqual(args['keyword'], '皮影戏')
-        self.assertEqual(args['city'], '广州市')
+        self.assertEqual(args['city'], '')
 
     def test_extract_with_city(self):
         args = extract_place_search_args('广州的英歌舞在哪里看')
@@ -169,6 +268,33 @@ class TestNormalizeSuggestLinks(unittest.TestCase):
     def test_path_labels_no_quiz(self):
         self.assertIn('/map', AGENT_PATH_LABELS)
         self.assertNotIn('/quiz', AGENT_PATH_LABELS)
+
+
+class TestDivergeKeywordInject(unittest.TestCase):
+    def _agent_with_theme(self, msg: str):
+        mem = empty_memory()
+        mem['theme'] = '英歌舞'
+        mem['goal'] = '正在做英歌舞研学'
+        mem['goal_status'] = 'active'
+        mem['city'] = '汕头市'
+        agent = HeritageAgent(session_memory=mem)
+        agent._current_user_msg = msg
+        return agent
+
+    def test_keeps_specific_model_keyword(self):
+        agent = self._agent_with_theme('帮我找潮州卤水火锅')
+        out = agent._inject_user_geo('search_places', {'keyword': '潮州卤水火锅'})
+        self.assertEqual(out['keyword'], '潮州卤水火锅')
+
+    def test_upgrades_short_hotpot_to_phrase(self):
+        agent = self._agent_with_theme('帮我找卤水火锅')
+        out = agent._inject_user_geo('search_places', {'keyword': '火锅'})
+        self.assertEqual(out['keyword'], '卤水火锅')
+
+    def test_strips_theme_pollution(self):
+        agent = self._agent_with_theme('帮我找美食')
+        out = agent._inject_user_geo('search_places', {'keyword': '英歌舞'})
+        self.assertEqual(out['keyword'], '美食')
 
 
 if __name__ == '__main__':

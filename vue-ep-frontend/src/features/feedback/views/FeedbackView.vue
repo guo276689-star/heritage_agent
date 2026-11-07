@@ -308,7 +308,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--color-border);
   background: var(--color-bg-card);
   cursor: pointer;
-  transition: all 0.22s ease;
+  transition: color 0.22s ease, background-color 0.22s ease, border-color 0.22s ease;
   user-select: none;
 }
 
@@ -326,7 +326,7 @@ onBeforeUnmount(() => {
 .type-card--general.active {
   background: rgba(61,158,140,0.15);
   border-color: var(--color-accent-teal);
-  box-shadow: 0 0 12px rgba(61,158,140,0.25);
+  box-shadow: none;
 }
 
 .type-card--bug           { border-color: rgba(192,57,43,0.25); }
@@ -334,7 +334,7 @@ onBeforeUnmount(() => {
 .type-card--bug.active {
   background: rgba(192,57,43,0.12);
   border-color: var(--color-accent-red);
-  box-shadow: 0 0 12px rgba(192,57,43,0.25);
+  box-shadow: none;
 }
 
 .type-card--suggestion    { border-color: rgba(201,168,76,0.25); }
@@ -342,7 +342,7 @@ onBeforeUnmount(() => {
 .type-card--suggestion.active {
   background: rgba(201,168,76,0.12);
   border-color: var(--color-accent-gold);
-  box-shadow: 0 0 12px rgba(201,168,76,0.25);
+  box-shadow: none;
 }
 
 .type-card--other         { border-color: rgba(138,143,168,0.2); }
@@ -350,7 +350,7 @@ onBeforeUnmount(() => {
 .type-card--other.active {
   background: rgba(138,143,168,0.1);
   border-color: var(--color-text-secondary);
-  box-shadow: 0 0 12px rgba(138,143,168,0.15);
+  box-shadow: none;
 }
 
 .type-card.active .type-card-label { color: var(--color-text-primary); font-weight: 600; }

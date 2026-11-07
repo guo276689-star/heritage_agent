@@ -24,71 +24,80 @@
       >
         <!-- ── 普通用户菜单（管理员不显示）── -->
         <template v-if="!auth.isAdmin">
-          <div class="menu-group-label" v-if="!collapsed">探 索</div>
-          <el-menu-item index="/map">
-            <el-icon><Location /></el-icon>
-            <template #title>周边非遗地图</template>
-          </el-menu-item>
-          <el-menu-item index="/source">
-            <el-icon><Picture /></el-icon>
-            <template #title>非遗溯源</template>
-          </el-menu-item>
+          <div class="menu-group">
+            <div class="menu-group-label" v-if="!collapsed">探 索</div>
+            <el-menu-item index="/map">
+              <el-icon><Location /></el-icon>
+              <template #title>周边非遗地图</template>
+            </el-menu-item>
+            <el-menu-item index="/source">
+              <el-icon><Picture /></el-icon>
+              <template #title>非遗溯源</template>
+            </el-menu-item>
+          </div>
 
-          <div class="menu-group-label" v-if="!collapsed">创 作</div>
-          <el-menu-item index="/revive">
-            <el-icon><MagicStick /></el-icon>
-            <template #title>非遗数字焕新</template>
-          </el-menu-item>
+          <div class="menu-group">
+            <div class="menu-group-label" v-if="!collapsed">创 作</div>
+            <el-menu-item index="/revive">
+              <el-icon><MagicStick /></el-icon>
+              <template #title>非遗数字焕新</template>
+            </el-menu-item>
+          </div>
 
-          <div class="menu-group-label" v-if="!collapsed">知 识</div>
-          <el-menu-item index="/chat">
-            <el-icon><ChatDotRound /></el-icon>
-            <template #title>星火向导问答</template>
-          </el-menu-item>
-          <el-menu-item index="/graph">
-            <el-icon><Share /></el-icon>
-            <template #title>知识图谱透视</template>
-          </el-menu-item>
-          <el-menu-item index="/quiz">
-            <el-icon><Tickets /></el-icon>
-            <template #title>AI闯关答题</template>
-          </el-menu-item>
-          <el-menu-item index="/report">
-            <el-icon><Document /></el-icon>
-            <template #title>研学报告</template>
-          </el-menu-item>
+          <div class="menu-group">
+            <div class="menu-group-label" v-if="!collapsed">知 识</div>
+            <el-menu-item index="/chat">
+              <el-icon><ChatDotRound /></el-icon>
+              <template #title>星火向导问答</template>
+            </el-menu-item>
+            <el-menu-item index="/graph">
+              <el-icon><Share /></el-icon>
+              <template #title>知识图谱透视</template>
+            </el-menu-item>
+            <el-menu-item index="/quiz">
+              <el-icon><Tickets /></el-icon>
+              <template #title>AI闯关答题</template>
+            </el-menu-item>
+            <el-menu-item index="/report">
+              <el-icon><Document /></el-icon>
+              <template #title>研学报告</template>
+            </el-menu-item>
+          </div>
 
-          <div class="menu-group-label" v-if="!collapsed">社 区</div>
-          <el-menu-item index="/community">
-            <el-icon><MapLocation /></el-icon>
-            <template #title>打卡广场</template>
-          </el-menu-item>
-          <el-menu-item index="/feedback">
-            <el-icon><Promotion /></el-icon>
-            <template #title>意见反馈</template>
-          </el-menu-item>
+          <div class="menu-group">
+            <div class="menu-group-label" v-if="!collapsed">社 区</div>
+            <el-menu-item index="/community">
+              <el-icon><MapLocation /></el-icon>
+              <template #title>打卡广场</template>
+            </el-menu-item>
+            <el-menu-item index="/feedback">
+              <el-icon><Promotion /></el-icon>
+              <template #title>意见反馈</template>
+            </el-menu-item>
+          </div>
         </template>
 
-        <!-- ── 管理员功能（仅管理员可见，直接显示三个功能）── -->
+        <!-- ── 管理员功能（仅管理员可见）── -->
         <template v-if="auth.isAdmin">
-          <div class="menu-group-label admin-group" v-if="!collapsed">管 理</div>
-          <el-menu-item index="/admin/users" class="admin-menu-item">
-            <el-icon><UserFilled /></el-icon>
-            <template #title>用户管理</template>
-          </el-menu-item>
-          <el-menu-item index="/admin/checkins" class="admin-menu-item">
-            <el-icon><CameraFilled /></el-icon>
-            <template #title>打卡审核</template>
-          </el-menu-item>
-          <el-menu-item index="/admin/feedbacks" class="admin-menu-item">
-            <el-icon><ChatDotRound /></el-icon>
-            <template #title>反馈处理</template>
-          </el-menu-item>
-          <el-menu-item index="/admin/heatmap" class="admin-menu-item">
-            <el-icon><DataAnalysis /></el-icon>
-            <template #title>热力图分析</template>
-          </el-menu-item>
-
+          <div class="menu-group">
+            <div class="menu-group-label admin-group" v-if="!collapsed">管 理</div>
+            <el-menu-item index="/admin/users" class="admin-menu-item">
+              <el-icon><UserFilled /></el-icon>
+              <template #title>用户管理</template>
+            </el-menu-item>
+            <el-menu-item index="/admin/checkins" class="admin-menu-item">
+              <el-icon><CameraFilled /></el-icon>
+              <template #title>打卡审核</template>
+            </el-menu-item>
+            <el-menu-item index="/admin/feedbacks" class="admin-menu-item">
+              <el-icon><ChatDotRound /></el-icon>
+              <template #title>反馈处理</template>
+            </el-menu-item>
+            <el-menu-item index="/admin/heatmap" class="admin-menu-item">
+              <el-icon><DataAnalysis /></el-icon>
+              <template #title>热力图分析</template>
+            </el-menu-item>
+          </div>
         </template>
       </el-menu>
 
@@ -296,53 +305,119 @@ async function doLogout() {
   width: 100vw; height: 100vh;
   overflow: hidden;
   background: var(--color-bg-base);
+  /* 与右侧面板留出边距，侧边不贴死视口边缘 */
+  padding: 10px 0 10px 10px;
+  gap: 10px;
+  box-sizing: border-box;
 }
 
-/* ── 侧边栏 ──────────────────────────────────────────────── */
+/* ── 侧边栏（圆角/边框与地图侧栏面板一致）──────────────── */
 .sidebar {
+  --sidebar-pad-x: 14px;
   width: 220px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   background: var(--color-bg-panel);
-  border-right: 1px solid var(--color-border);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
   transition: width 0.25s ease;
   overflow: hidden;
 }
 .sidebar.collapsed { width: 64px; }
 
-/* Logo */
+/* Logo：与菜单项左缘对齐 */
 .sidebar-logo {
-  height: 60px;
-  display: flex; align-items: center; gap: 12px;
-  padding: 0 16px;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px var(--sidebar-pad-x);
   border-bottom: 1px solid var(--color-border);
   flex-shrink: 0;
 }
 .logo-icon {
-  width: 34px; height: 34px; border-radius: 8px;
+  width: 32px; height: 32px; border-radius: var(--radius-sm);
   background: linear-gradient(135deg, var(--color-accent-teal), #2a7066);
   display: flex; align-items: center; justify-content: center;
-  font-family: var(--font-serif); font-size: 16px; color: #fff;
+  font-family: var(--font-serif); font-size: 15px; color: #fff;
   flex-shrink: 0;
 }
-.logo-text { display: flex; flex-direction: column; overflow: hidden; }
+.logo-text { display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
 .logo-title {
-  font-family: var(--font-serif); font-size: 15px; font-weight: 700;
-  color: var(--color-accent-gold); letter-spacing: 2px; white-space: nowrap;
+  font-family: var(--font-serif); font-size: 15px; font-weight: 600;
+  color: var(--color-accent-gold); letter-spacing: 0.5px; white-space: nowrap;
+  line-height: 1.2;
 }
-.logo-sub { font-size: 10px; color: var(--color-text-muted); letter-spacing: 1px; white-space: nowrap; }
+.logo-sub {
+  font-size: 10px; color: var(--color-text-muted);
+  letter-spacing: 1px; white-space: nowrap; line-height: 1.2;
+}
 
-/* 菜单 */
-.sidebar-menu { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 8px 0; }
+/* 菜单滚动区 */
+.sidebar-menu {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px 0 6px;
+  border-right: none !important;
+}
+
+/* 分组：组内紧凑，组间拉开 */
+.menu-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 6px;
+}
+.menu-group + .menu-group {
+  margin-top: 14px;
+}
 
 .menu-group-label {
-  font-size: 10px; letter-spacing: 3px;
+  font-size: 10px;
+  letter-spacing: 0.8px;
   color: var(--color-text-muted);
-  padding: 14px 20px 4px;
-  text-transform: uppercase;
+  /* 与菜单文字对齐：左内边距 ≈ 图标区 + 间距 */
+  padding: 2px 10px 6px 12px;
+  line-height: 1.2;
+  user-select: none;
 }
-.admin-group { color: var(--color-accent-gold); opacity: 0.8; }
+.admin-group { color: var(--color-accent-gold); opacity: 0.85; }
+
+/* 菜单行：呼吸感 + 可点区域 */
+.sidebar-menu :deep(.el-menu-item) {
+  height: auto !important;
+  min-height: 40px;
+  line-height: 1.35 !important;
+  margin: 0 !important;
+  padding: 9px 12px !important;
+  border-radius: var(--radius-sm) !important;
+  font-size: 13px !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  border-left: none !important;
+}
+.sidebar-menu :deep(.el-menu-item .el-icon) {
+  font-size: 15px !important;
+  width: 15px !important;
+  height: 15px !important;
+  margin: 0 !important;
+  flex-shrink: 0;
+}
+.sidebar-menu :deep(.el-menu-item .el-menu-tooltip__trigger) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0 !important;
+}
+.sidebar-menu :deep(.el-menu-item.is-active) {
+  background: linear-gradient(90deg, rgba(61,158,140,0.18) 0%, rgba(61,158,140,0.06) 100%) !important;
+  color: var(--color-accent-teal) !important;
+  box-shadow: inset 2px 0 0 var(--color-accent-teal);
+}
 
 /* 管理员菜单项高亮 */
 :deep(.admin-menu-item) { color: var(--color-accent-gold) !important; }
@@ -351,13 +426,15 @@ async function doLogout() {
 /* 底部 */
 .sidebar-footer {
   border-top: 1px solid var(--color-border);
-  padding: 12px 12px 8px;
+  padding: 10px var(--sidebar-pad-x) 12px;
   flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .user-info {
   display: flex; align-items: center; gap: 8px;
-  margin-bottom: 8px;
-  padding: 6px 8px; border-radius: var(--radius-sm);
+  padding: 8px 8px; border-radius: var(--radius-sm);
 }
 .user-avatar {
   background: linear-gradient(135deg, var(--color-accent-gold), #a88030) !important;
@@ -366,18 +443,25 @@ async function doLogout() {
   font-size: 13px;
   flex-shrink: 0;
 }
-.user-name { font-size: 13px; color: var(--color-text-secondary); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.logout-btn { color: var(--color-text-muted); cursor: pointer; font-size: 16px; }
+.user-name {
+  font-size: 13px; color: var(--color-text-secondary);
+  flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.logout-btn { color: var(--color-text-muted); cursor: pointer; font-size: 15px; }
 .logout-btn:hover { color: #c0392b; }
-.logout-btn-solo { display: block; color: var(--color-text-muted); cursor: pointer; font-size: 18px; margin: 0 auto 8px; }
-.logout-btn-solo:hover { color: #c0392b; }
+.logout-btn-solo {
+  display: flex; align-items: center; justify-content: center;
+  color: var(--color-text-muted); cursor: pointer; font-size: 16px;
+  padding: 8px; border-radius: var(--radius-sm);
+}
+.logout-btn-solo:hover { color: #c0392b; background: var(--color-bg-hover); }
 
 .collapse-btn {
   display: flex; align-items: center; justify-content: center;
-  padding: 8px; border-radius: var(--radius-sm);
+  padding: 9px; border-radius: var(--radius-sm);
   color: var(--color-text-muted); cursor: pointer;
-  transition: all 0.2s;
-  font-size: 16px;
+  transition: color 0.2s, background-color 0.2s;
+  font-size: 15px;
 }
 .collapse-btn:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
 
@@ -393,6 +477,11 @@ async function doLogout() {
 .main-content {
   flex: 1; display: flex; flex-direction: column;
   overflow: hidden; min-width: 0;
+  /* 右侧主区同样圆角，与侧边视觉统一 */
+  margin-right: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-base);
 }
 
 .topbar {
@@ -401,6 +490,7 @@ async function doLogout() {
   padding: 0 24px;
   background: var(--color-bg-panel);
   border-bottom: 1px solid var(--color-border);
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
 }
 .topbar-left :deep(.el-breadcrumb__inner) { color: var(--color-text-secondary); font-size: 13px; }
 .topbar-left :deep(.el-breadcrumb__item:last-child .el-breadcrumb__inner) { color: var(--color-text-primary); }
@@ -440,7 +530,7 @@ async function doLogout() {
 }
 .logout-dialog .el-message-box__title {
   font-size: 17px !important;
-  font-weight: 700 !important;
+  font-weight: 600 !important;
   color: var(--color-text-primary, #fff) !important;
   letter-spacing: 0.5px !important;
 }

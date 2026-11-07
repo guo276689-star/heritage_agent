@@ -34,11 +34,13 @@ from shared.utils import (
     understand_image,
     understand_video,
     get_markers_from_amap,
+    get_markers_near_lnglat,
     collect_markers_for_entries,
     get_tts_audio,
     get_amap_location,
     get_client_ip_from_request,
     resolve_amap_ip_location,
+    resolve_geo_from_lnglat,
     execute_zhipu_art_generation,
     iter_zhipu_art_generation,
     normalize_art_result_url,
@@ -188,7 +190,10 @@ def map_search():
     keyword = (request.args.get('keyword') or '').strip()
     if not keyword:
         return jsonify({'status': 'error', 'msg': '缺少 keyword 参数'}), 400
-    city = _normalize_city(city) if city else '广州市'
+    if city:
+        city = _normalize_city(city)
+    else:
+        city = get_amap_location(get_client_ip_from_request(request))
     markers = get_markers_from_amap(city, keyword[:10])
     apply_marker_intros(markers, city=city)
     count = len(markers)
@@ -198,8 +203,8 @@ def map_search():
         'keyword': keyword,
         'markers': markers,
         'ai_text': (
-            f'已在【{city}】为您标注与「{keyword}」相关的 {count} 处文化地标，请点击地图标点查看详情。'
-            if count else f'在【{city}】未检索到与「{keyword}」直接相关的地标，已为您展示默认定标。'
+            f'已在【{city}】标注与「{keyword}」相关的 {count} 处地标，点击标点可看详情。'
+            if count else f'【{city}】未找到与「{keyword}」直接相关的地标，已改用默认定标。'
         ),
     })
 
@@ -207,24 +212,100 @@ def map_search():
 @api_bp.route('/default_local', methods=['GET'])
 @auth_required
 def default_local():
+    """
+    默认地图：浏览器 GPS → 逆地理得城市 → 以坐标为圆心周边检索文化地标。
+    周边无结果时才回退同城文本检索。IP 定位已停用。
+    """
     client_ip = get_client_ip_from_request(request)
-    geo       = resolve_amap_ip_location(client_ip)
-    loc       = geo['city']
-    markers   = get_markers_from_amap(loc)
+    gps_lng = request.args.get('lng')
+    gps_lat = request.args.get('lat')
+    try:
+        radius = int(request.args.get('radius') or 8000)
+    except (TypeError, ValueError):
+        radius = 8000
+    radius = max(1000, min(radius, 30000))
+
+    if gps_lng is None or gps_lat is None or not str(gps_lng).strip() or not str(gps_lat).strip():
+        logger.warning('default_local ✗ 缺少 lng/lat，拒绝 IP 定位')
+        return jsonify({
+            'status':     'error',
+            'city':       '',
+            'markers':    [],
+            'ai_text':    '请授权浏览器定位后重试（仅支持精确位置，已关闭网络 IP 定位）。',
+            'loc_source': '',
+            'loc_error':  '缺少浏览器坐标 lng/lat',
+            'client_ip':  client_ip,
+        }), 400
+
+    logger.warning('default_local ✓ 浏览器坐标 lng=%s lat=%s radius=%s', gps_lng, gps_lat, radius)
+    geo = resolve_geo_from_lnglat(gps_lng, gps_lat)
+    if geo.get('status') != 'success' or not geo.get('city'):
+        loc_error = geo.get('loc_error') or 'GPS 逆地理失败'
+        logger.warning('default_local 逆地理失败: %s', loc_error)
+        return jsonify({
+            'status':     'error',
+            'city':       '',
+            'lng':        geo.get('lng'),
+            'lat':        geo.get('lat'),
+            'markers':    [],
+            'ai_text':    f'精确定位失败：{loc_error}',
+            'loc_source': 'gps',
+            'loc_error':  loc_error,
+            'client_ip':  client_ip,
+        }), 400
+
+    loc = geo.get('city') or ''
+    search_mode = 'around'
+    used_radius = radius
+    markers = get_markers_near_lnglat(geo.get('lng'), geo.get('lat'), radius=radius)
+
+    # 近处没有时放大半径再试一次
+    if not markers and radius < 20000:
+        used_radius = min(25000, max(radius * 2, 15000))
+        markers = get_markers_near_lnglat(geo.get('lng'), geo.get('lat'), radius=used_radius)
+        if markers:
+            search_mode = 'around_wide'
+
+    # 仍没有：回退同城文本检索（全市），并标明不是「身边」
+    if not markers and loc:
+        markers = get_markers_from_amap(loc)
+        search_mode = 'city_fallback' if markers else 'empty'
+
     apply_marker_intros(markers, city=loc)
-    msg = f'欢迎来到时空匠影！已为您定位到【{loc}】，地图上已标记出周边的文化地标。鼠标悬浮坐标点可查看简介。'
+
+    count = len(markers)
+    if search_mode.startswith('around'):
+        msg = (
+            f'已按浏览器定位到【{loc}】，在约 {used_radius // 1000}km 内标出 '
+            f'{count} 处文化地标（由近到远）。'
+        )
+        if search_mode == 'around_wide':
+            msg += '近处较少，已自动扩大检索范围。'
+    elif search_mode == 'city_fallback':
+        msg = (
+            f'已定位到【{loc}】，附近 {radius // 1000}km 内暂无合适文化点，'
+            f'已改为展示同城 {count} 处地标供参考。'
+        )
+    else:
+        msg = f'已定位到【{loc}】，附近暂未检索到文化地标，可稍后刷新或换个开阔位置再试。'
+
     return jsonify({
-        'status':      'success',
-        'city':        loc,
-        'lng':         geo.get('lng'),
-        'lat':         geo.get('lat'),
-        'citycode':    geo.get('citycode', ''),
-        'markers':     markers,
-        'ai_text':     msg,
-        'ip_used':     geo.get('ip_used'),
-        'client_ip':   client_ip,
-        'loc_status':  geo.get('status'),
-        'loc_source':  geo.get('loc_source'),
+        'status':        'success',
+        'city':          loc,
+        'lng':           geo.get('lng'),
+        'lat':           geo.get('lat'),
+        'citycode':      geo.get('citycode', ''),
+        'markers':       markers,
+        'ai_text':       msg,
+        'ip_used':       None,
+        'client_ip':     client_ip,
+        'loc_status':    geo.get('status'),
+        'loc_source':    geo.get('loc_source') or 'gps+regeo',
+        'search_mode':   search_mode,
+        'search_radius': used_radius if search_mode.startswith('around') else None,
+        'loc_error':     None,
+        'loc_warnings':  [],
+        'formatted_address': geo.get('formatted_address') or '',
     })
 
 
@@ -262,8 +343,16 @@ def get_sessions():
             .filter_by(user_id=user_id)
             .order_by(ChatSession.created_at.desc())
             .all())
-    data = [{'id': s.id, 'title': s.title, 'time': s.created_at.strftime('%m-%d %H:%M')}
-            for s in rows]
+    from features.agent.memory import load_memory_json, memory_public_view
+    data = []
+    for s in rows:
+        mem = memory_public_view(load_memory_json(getattr(s, 'memory_json', None)))
+        data.append({
+            'id': s.id,
+            'title': s.title,
+            'time': s.created_at.strftime('%m-%d %H:%M'),
+            'memory': mem,
+        })
     return jsonify({'status': 'success', 'sessions': data})
 
 
@@ -303,12 +392,17 @@ def get_session_history(sid):
     if not sess or sess.user_id != user_id:
         return jsonify({'status': 'error', 'msg': '越权访问！'}), 403
 
+    from features.agent.memory import load_memory_json, memory_public_view
     messages = (ChatHistory.query
                 .filter_by(session_id=sid)
                 .order_by(ChatHistory.timestamp.asc())
                 .all())
-    return jsonify({'status': 'success',
-                    'data': [{'role': m.role, 'content': m.content} for m in messages]})
+    mem = memory_public_view(load_memory_json(getattr(sess, 'memory_json', None)))
+    return jsonify({
+        'status': 'success',
+        'data': [{'role': m.role, 'content': m.content} for m in messages],
+        'memory': mem,
+    })
 
 
 @api_bp.route('/clear', methods=['POST'])
@@ -400,7 +494,27 @@ def chat():
     )
     history = [{'role': h.role, 'content': h.content} for h in reversed(history_rows)]
 
-    agent = HeritageAgent(image_b64=image_b64, user_id=user_id)
+    # 浏览器 GPS（前端可选传入）；优先于 IP，供空间 Agent 附近检索 / 路线
+    user_lng = data.get('lng', data.get('longitude'))
+    user_lat = data.get('lat', data.get('latitude'))
+    user_city = (data.get('city') or '').strip() or None
+    user_citycode = (data.get('citycode') or '').strip() or None
+    from features.agent.memory import dump_memory_json, load_memory_json
+    from features.agent.session_schema import ensure_chat_session_memory_schema
+    try:
+        ensure_chat_session_memory_schema()
+    except Exception:
+        pass
+    session_memory = load_memory_json(getattr(sess, 'memory_json', None))
+    agent = HeritageAgent(
+        image_b64=image_b64,
+        user_id=user_id,
+        user_lng=user_lng,
+        user_lat=user_lat,
+        user_city=user_city,
+        user_citycode=user_citycode,
+        session_memory=session_memory,
+    )
     app_ctx = current_app._get_current_object()
 
     def generate():
@@ -428,6 +542,13 @@ def chat():
                 role='assistant',
                 content=normalized,
             ))
+            # 持久化会话记忆（研学目标等）
+            try:
+                s2 = ChatSession.query.get(session_id)
+                if s2 and s2.user_id == user_id:
+                    s2.memory_json = dump_memory_json(agent.session_memory)
+            except Exception as exc:
+                logger.warning('保存会话记忆失败: %s', exc)
             db.session.commit()
 
     return Response(
@@ -454,9 +575,11 @@ def analyze_source():
     # 兼容 data:image/...;base64,XXX 格式
     img_b64 = img_raw.split(',')[1] if ',' in img_raw else img_raw
 
-    from features.demo.service import get_cached_source, get_demo_analyze_result, set_cached_source
+    from features.demo.service import apply_simulate_delay, get_cached_source, get_demo_analyze_result, set_cached_source
 
     if Config.DEMO_MODE:
+        from features.demo.service import demo_simulate_working
+        demo_simulate_working()
         ai_analysis, markers, target_city = get_demo_analyze_result(img_b64)
         payload = {'status': 'success', 'ai_text': ai_analysis, 'markers': markers, 'city': target_city}
         session_id = data.get('session_id')
@@ -471,6 +594,7 @@ def analyze_source():
 
     cached = get_cached_source(img_b64)
     if cached:
+        apply_simulate_delay()
         if cached.get('markers'):
             cached = {
                 **cached,
@@ -494,7 +618,15 @@ def analyze_source():
     )
     if voice_hint:
         prompt += f'\n用户语音补充说明：{voice_hint}'
-    ai_analysis = understand_image(img_b64, prompt)
+    ai_analysis = understand_image(img_b64, prompt) or ''
+    if ai_analysis.startswith('【识图失败】'):
+        return jsonify({
+            'status': 'error',
+            'msg': ai_analysis,
+            'ai_text': ai_analysis,
+            'markers': [],
+            'city': '',
+        }), 502
 
     entries = []
     for line in ai_analysis.split('\n'):
@@ -510,10 +642,19 @@ def analyze_source():
             entries.append((city, kw))
 
     if not entries:
-        entries = [('北京市', None)]
+        return jsonify({
+            'status': 'error',
+            'msg': (
+                '识图未解析出【非遗条目】城市/项目，已取消默认北京以免地点错误。'
+                f'模型原文：{ai_analysis[:400] or "（空）"}'
+            ),
+            'ai_text': ai_analysis,
+            'markers': [],
+            'city': '',
+        }), 422
 
     markers = collect_markers_for_entries(entries)
-    target_city = entries[0][0] if entries else '北京市'
+    target_city = entries[0][0]
     apply_marker_intros(markers, city=target_city)
 
     # 写入聊天记录（校验会话归属）
@@ -560,9 +701,9 @@ def analyze_source_video():
         return jsonify({'status': 'error', 'msg': '视频文件过大，请上传 50MB 以内的视频'}), 400
 
     if Config.DEMO_MODE:
-        from features.demo.service import get_demo_analyze_result
+        from features.demo.service import demo_simulate_working, get_demo_analyze_result
+        demo_simulate_working()
         ai_analysis, markers, target_city = get_demo_analyze_result()
-        ai_analysis = '【视频·演示模式】\n' + ai_analysis
         return jsonify({'status': 'success', 'ai_text': ai_analysis, 'markers': markers, 'city': target_city})
 
     prompt = (
@@ -790,7 +931,7 @@ def stream_voice():
 @auth_required   # 修复：补充鉴权，防止未登录访问
 def get_graph_data():
     conn = pymysql.connect(
-        host=Config.DB_HOST, port=Config.DB_PORT, user=Config.DB_USER,
+        host=Config.DB_HOST, user=Config.DB_USER,
         password=Config.DB_PASS, database=Config.DB_NAME,
         charset='utf8mb4', cursorclass=pymysql.cursors.DictCursor
     )
@@ -965,7 +1106,7 @@ SUMMARY:总结内容"""
     # ── Step3: 解析 LLM 输出 ──────────────────────────────────
     order_ids   = []
     tts_map     = {}
-    ai_summary  = f'为您规划了{city}非遗文化游览路线，涵盖多处精华地标，尽享传统文化之美。'
+    ai_summary  = f'已规划【{city}】非遗相关游览路线，共多处地标。'
 
     for line in llm_result.split('\n'):
         line = line.strip()
@@ -1053,14 +1194,22 @@ SUMMARY:总结内容"""
 @auth_required
 def get_location():
     """
-    后端代理高德 IP 定位（按当前访问者公网 IP），返回：
-      city      城市名
-      lng       经度（rectangle 中心）
-      lat       纬度（rectangle 中心）
-      citycode  城市编码（公交接口需要）
+    定位：仅 ?lng=&lat=（浏览器精确位置 + 逆地理）。IP 定位已停用。
     """
-    geo = resolve_amap_ip_location(get_client_ip_from_request(request))
-    return jsonify(geo)
+    gps_lng = request.args.get('lng')
+    gps_lat = request.args.get('lat')
+    if gps_lng is None or gps_lat is None or not str(gps_lng).strip() or not str(gps_lat).strip():
+        return jsonify({
+            'status': 'error',
+            'loc_error': '缺少浏览器坐标 lng/lat（已关闭 IP 定位）',
+            'loc_source': '',
+        }), 400
+    geo = resolve_geo_from_lnglat(gps_lng, gps_lat)
+    if geo.get('status') == 'success' and geo.get('city'):
+        return jsonify(geo)
+    # # 已注释：GPS 失败不再回退 IP
+    # ip_geo = resolve_amap_ip_location(get_client_ip_from_request(request))
+    return jsonify(geo), 400
 
 
 # ================================================================

@@ -28,12 +28,10 @@ from wsgiref.handlers import format_date_time
 import websocket
 
 from core.config import Config
-from langchain_chroma import Chroma
-from langchain_huggingface import HuggingFaceEmbeddings
 
 logger = logging.getLogger(__name__)
 
-# RAG 单例（懒加载）
+# RAG 单例（懒加载；勿在模块顶层 import torch/HuggingFace，否则启动即占满页面文件）
 _rag_instance = None
 
 
@@ -268,23 +266,35 @@ _LEGACY_SPARK_ERR_RE = re.compile(
 
 
 def format_spark_user_error(code=None, message=None) -> str:
-    """将讯飞错误码转为用户可读提示（技术细节仅写日志）。"""
+    """将讯飞错误码转为用户可读提示，并附带原始 code/msg 便于排查。"""
     msg = (message or '').strip()
-    code = int(code) if code is not None else None
+    code_i = None
+    try:
+        if code is not None and str(code).strip() != '':
+            code_i = int(code)
+    except (TypeError, ValueError):
+        code_i = None
 
-    if code == 11200 or 'AppIdNoAuth' in msg:
-        return (
+    detail = ''
+    if code_i is not None or msg:
+        detail = f'【原始错误】code={code_i if code_i is not None else "?"} msg={msg or "(空)"}'
+
+    if code_i == 11200 or 'AppIdNoAuth' in msg:
+        tip = (
             '星火大模型服务暂不可用（应用鉴权未通过）。'
             '请检查 backend_clean/.env 中的 SPARK_APPID、SPARK_API_KEY、SPARK_API_SECRET '
             '是否与讯飞控制台一致，并确认已开通与 generalv3 对应的模型服务。'
         )
-    if code in (10013, 10014, 10019) or 'licc' in msg.lower() or 'permission' in msg.lower():
-        return '星火大模型服务暂不可用（应用未开通或已欠费），请在讯飞开放平台核对配额与权限。'
-    if code == 10004 or 'rate' in msg.lower() or 'limit' in msg.lower():
-        return '星火大模型请求过于频繁，请稍后再试。'
-    if 'connect' in msg.lower() or 'timeout' in msg.lower():
-        return '暂时无法连接星火大模型，请检查网络后重试。'
-    return '星火大模型暂时无法生成文字说明，请稍后重试；其他功能（如地图、焕新）可能仍可使用。'
+    elif code_i in (10013, 10014, 10019) or 'licc' in msg.lower() or 'permission' in msg.lower():
+        tip = '星火大模型服务暂不可用（应用未开通或已欠费），请在讯飞开放平台核对配额与权限。'
+    elif code_i == 10004 or 'rate' in msg.lower() or 'limit' in msg.lower():
+        tip = '星火大模型请求过于频繁，请稍后再试。'
+    elif 'connect' in msg.lower() or 'timeout' in msg.lower():
+        tip = '暂时无法连接星火大模型，请检查网络后重试。'
+    else:
+        tip = '星火大模型暂时无法生成文字说明，请稍后重试；其他功能（如地图、焕新）可能仍可使用。'
+
+    return f'{tip}\n{detail}' if detail else tip
 
 
 def strip_legacy_spark_error_text(text: str) -> str:
@@ -389,8 +399,8 @@ def _minimal_intro_fallback(marker: dict) -> str:
     name = marker.get('base_name') or '文化地标'
     addr = (marker.get('address') or '').strip()
     if addr:
-        return f'【{name}】，{addr}。'
-    return f'【{name}】'
+        return f'{name}，地址：{addr}。'
+    return f'{name}。'
 
 
 def _dashscope_api_key() -> str:
@@ -414,7 +424,7 @@ def _build_marker_intro_prompt(markers: list, city: str = None, for_spark: bool 
         return (
             f'{city_hint}'
             '你是非遗文化导览员。为下列文化地标各写一句简介（40~60字，中文）。\n'
-            '要求：突出非遗/传统文化特色；语气自然；不要编造电话或开放时间。\n'
+            '要求：写清该点与非遗或传统文化的关系；可提地址；不要编造电话或开放时间；少用套话。\n'
             '只输出多行，每行格式为：高德id|简介。'
         '「高德id」必须与下列每行 id= 后的编码完全一致（如 B0FFxxx），禁止用馆名代替 id；不要序号、不要 markdown。\n\n'
             + '\n'.join(lines)
@@ -422,7 +432,7 @@ def _build_marker_intro_prompt(markers: list, city: str = None, for_spark: bool 
     return (
         f'{city_hint}'
         '你是非遗文化导览员。请为下列文化地标各写一句简介（40~60字，中文）。\n'
-        '要求：突出非遗/传统文化特色；可提地址；语气自然；不要编造电话或开放时间；不要列表序号。\n'
+        '要求：写清该点与非遗或传统文化的关系；可提地址；不要编造电话或开放时间；少用套话；不要列表序号。\n'
         '严格只输出 JSON 数组，每项格式：{"id":"与输入一致","intro":"简介文字"}\n\n'
         + '\n'.join(lines)
     )
@@ -529,6 +539,9 @@ def _extract_intro_from_spark_plain_line(line: str) -> str:
     line = re.sub(r'^\d+[\.\)、]\s*', '', line)
     if line.lower().startswith('id|'):
         return line[3:].strip()
+    # 模型常直接输出「店名 - 品类」未带高德 id：按序兜底时当作简介正文
+    if '|' not in line and len(line) >= 6:
+        return line[:120]
     return ''
 
 
@@ -646,8 +659,19 @@ def apply_marker_intros(markers: list, city: str = None) -> None:
     if not pending:
         return
 
-    intro_map = generate_marker_intros_batch(pending, city=city)
+    # 美食等周边直搜：不做「非遗导览」星火简介，避免格式解析失败与胡编文化套话
+    heritage_pending = []
     for m in pending:
+        if (m.get('match_mode') or '') == 'around_open':
+            m['ai_intro'] = _minimal_intro_fallback(m)
+        else:
+            heritage_pending.append(m)
+
+    if not heritage_pending:
+        return
+
+    intro_map = generate_marker_intros_batch(heritage_pending, city=city)
+    for m in heritage_pending:
         mid = str(m.get('id', ''))
         raw_intro = intro_map.get(mid)
         m['ai_intro'] = (
@@ -660,17 +684,26 @@ def apply_marker_intros(markers: list, city: str = None) -> None:
 # ================================================================
 
 def understand_image(img_b64, prompt):
-    result = {'text': ''}
+    """讯飞图像理解。成功返回文本；失败返回带【原始错误】前缀的说明（便于前端/日志排查）。"""
+    result = {'text': '', 'error': None}
 
     def on_message(ws, message):
         data = json.loads(message)
-        if data['header']['code'] != 0:
+        code = data.get('header', {}).get('code', -1)
+        if code != 0:
+            err = data.get('header', {}).get('message', '')
+            result['error'] = f'code={code} msg={err}'
+            logger.error('讯飞识图报错 %s', result['error'])
             ws.close()
             return
         content = data['payload']['choices']['text'][0]['content']
         result['text'] += content
         if data['payload']['choices']['status'] == 2:
             ws.close()
+
+    def on_error(ws, error):
+        result['error'] = f'WebSocket: {error}'
+        logger.error('讯飞识图连接错误: %s', error)
 
     def on_open(ws):
         data = {
@@ -685,8 +718,12 @@ def understand_image(img_b64, prompt):
 
     ws_url = create_auth_url(Config.IMAGE_URL, Config.SPARK_API_KEY, Config.SPARK_API_SECRET,
                              urlparse(Config.IMAGE_URL).path)
-    ws = websocket.WebSocketApp(ws_url, on_message=on_message, on_open=on_open)
+    ws = websocket.WebSocketApp(
+        ws_url, on_message=on_message, on_error=on_error, on_open=on_open,
+    )
     ws.run_forever(sslopt={'cert_reqs': ssl.CERT_NONE})
+    if result['error'] and not result['text']:
+        return f'【识图失败】【原始错误】{result["error"]}'
     return result['text']
 
 
@@ -772,62 +809,420 @@ def collect_markers_for_entries(entries, max_count=None):
     return all_markers
 
 
+def _amap_poi_to_marker(poi: dict) -> dict:
+    loc = (poi.get('location') or ',').split(',')
+    return {
+        'id':        poi.get('id', ''),
+        'base_name': poi.get('name', ''),
+        'lng':       loc[0] if len(loc) > 0 else '',
+        'lat':       loc[1] if len(loc) > 1 else '',
+        'type':      poi.get('type', ''),
+        'address':   poi.get('address', ''),
+        'tel':       poi.get('tel', ''),
+        'biz_area':  poi.get('business_area', ''),
+    }
+
+
+def _poi_matches_keyword(poi: dict, keyword: str) -> bool:
+    """名称/地址/类型是否与非遗关键词相关（避免 OR 出无关文化馆）。"""
+    kw = (keyword or '').strip()
+    if not kw:
+        return True
+    blob = ''.join([
+        str(poi.get('name') or ''),
+        str(poi.get('address') or ''),
+        str(poi.get('type') or ''),
+    ])
+    # 关键词过短时要求完整包含；常见项目名直接匹配
+    if kw in blob:
+        return True
+    # 「皮影戏」等：允许「皮影」子串命中「皮影艺术博物馆」
+    if len(kw) >= 2 and kw[:-1] in blob:
+        return True
+    return False
+
+
+# 默认「研学/非遗」场景下的噪声词（意图门控：用户明确搜餐饮时不启用）
+# 参考：高德/美团「先意图、再过滤」；Google Places type filter 也随 query 开关
+_POI_NOISE_TOKENS = (
+    '麻糍', '小吃', '餐饮', '火锅', '卤水', '烧烤', '肠粉', '鹅肉', '饭店', '餐厅',
+    '奶茶', '咖啡', '超市', '酒店', '宾馆', '客栈', '民宿',
+    '虫鸣', '昆虫', '活体', '动物园', '水族', '海洋馆', '自然博物馆',
+    '玩具', '魔法厨房', '剧本杀', '密室', 'KTV', '网吧', '美容', '美发',
+    '停车', '停车场', '地铁站', '公交站',
+)
+
+# 生活服务意图词：用户 query 命中则走开放检索，不做非遗噪声过滤
+_POI_OPEN_INTENT_TOKENS = (
+    '美食', '餐厅', '小吃', '火锅', '卤水', '烧烤', '肠粉', '鹅肉', '饭店',
+    '奶茶', '咖啡', '酒店', '宾馆', '民宿', '客栈', '超市',
+)
+
+# 无主题词时的正向信号：更像非遗/研学场馆
+_POI_HERITAGE_SIGNALS = (
+    '非遗', '文化遗产', '传习', '传承', '民俗', '民艺', '手作', '手工', '工坊',
+    '剪纸', '皮影', '刺绣', '陶瓷', '嵌瓷', '金包银', '英歌', '潮剧', '粤剧',
+    '昆曲', '古琴', '太极', '武术', '戏曲', '戏院', '剧院', '文化馆', '文化站',
+    '文化广场', '博物馆', '美术馆', '纪念馆', '陈列馆', '展览馆', '艺术馆',
+)
+
+# 蹭主题的餐饮/娱乐词：仅在「研学主题意图」下，名称含主题仍可判定为噪声
+_POI_THEME_HIJACK_TOKENS = (
+    '火锅', '卤水', '小吃', '餐厅', '饭店', '肠粉', '鹅肉', '奶茶', '咖啡',
+    '酒店', '宾馆', '玩具', '虫鸣', '活体', '魔法厨房',
+)
+
+
+def _poi_blob(poi: dict) -> str:
+    return ''.join([
+        str(poi.get('name') or ''),
+        str(poi.get('type') or ''),
+        str(poi.get('address') or ''),
+    ])
+
+
+def _query_search_intent(keyword: str) -> str:
+    """
+    查询意图（轻量版 query 分析）。
+    - open: 用户明确要美食/住宿等生活服务 → 不过滤餐饮噪声
+    - heritage: 有主题词且非 open → 按研学相关过滤蹭词
+    - browse: 无关键词（地图默认周边）→ 偏非遗浏览过滤
+    """
+    kw = (keyword or '').strip()
+    if not kw:
+        return 'browse'
+    if any(tok in kw for tok in _POI_OPEN_INTENT_TOKENS):
+        return 'open'
+    return 'heritage'
+
+
+def _active_noise_tokens(keyword: str) -> tuple:
+    """
+    噪声词随意图变化：用户 query 里已出现的词不再当噪声
+    （搜「卤水火锅」时，「卤水」「火锅」不能用来杀结果）。
+    """
+    kw = (keyword or '').strip()
+    if not kw:
+        return _POI_NOISE_TOKENS
+    return tuple(tok for tok in _POI_NOISE_TOKENS if tok not in kw)
+
+
+def _poi_has_noise(poi: dict, keyword: str = '') -> bool:
+    tokens = _active_noise_tokens(keyword)
+    return any(tok in _poi_blob(poi) for tok in tokens)
+
+
+def _poi_has_heritage_signal(poi: dict) -> bool:
+    return any(tok in _poi_blob(poi) for tok in _POI_HERITAGE_SIGNALS)
+
+
+def _poi_is_noise_for_theme(poi: dict, keyword: str) -> bool:
+    """
+    意图门控的噪声判定（不是永久黑名单）。
+    - open 意图：不过滤
+    - browse：命中噪声即丢
+    - heritage：主题命中但名称明显是餐饮蹭词仍丢；否则按噪声词丢
+    """
+    intent = _query_search_intent(keyword)
+    if intent == 'open':
+        return False
+
+    kw = (keyword or '').strip()
+    name = str(poi.get('name') or '')
+    noisy = _poi_has_noise(poi, keyword)
+
+    if intent == 'browse':
+        return noisy
+
+    # heritage
+    if kw in name or (len(kw) >= 2 and kw[:-1] in name):
+        if noisy and any(tok in name for tok in _POI_THEME_HIJACK_TOKENS if tok not in kw):
+            return True
+        return False
+    return noisy
+
+
+def _filter_pois_for_theme(pois: list, keyword: str) -> tuple[list, str]:
+    """
+    按查询意图过滤。返回 (pois, match_mode)。
+    - around_open: 生活服务意图，保留文本匹配结果
+    - around_precise / around_generic: 研学相关
+    """
+    kw = (keyword or '').strip()
+    intent = _query_search_intent(kw)
+
+    if intent == 'open':
+        matched = [p for p in pois if _poi_matches_keyword(p, kw)] if kw else list(pois)
+        if not matched and kw:
+            matched = list(pois)  # 开放意图下放宽：关键词已用于召回
+        return (matched[:], 'around_open') if matched else ([], 'none')
+
+    if intent == 'browse':
+        cleaned = [p for p in pois if not _poi_is_noise_for_theme(p, '')]
+        preferred = [p for p in cleaned if _poi_has_heritage_signal(p)]
+        if preferred:
+            return preferred, 'around_generic'
+        soft = [
+            p for p in cleaned
+            if any(t in str(p.get('name') or '') for t in ('馆', '院', '广场', '传习所', '工坊'))
+        ]
+        return soft, 'around_generic' if soft else 'none'
+
+    matched = [
+        p for p in pois
+        if _poi_matches_keyword(p, kw) and not _poi_is_noise_for_theme(p, kw)
+    ]
+    if matched:
+        return matched, 'around_precise'
+    return [], 'none'
+
+
+def _amap_text_search(city: str, keywords: str, offset: int = 10) -> tuple[list, str]:
+    """
+    高德关键字检索。返回 (pois, error_msg)。
+    error_msg 为空表示请求成功（pois 可为 []）。
+    """
+    url = 'https://restapi.amap.com/v3/place/text'
+    params = {
+        'key': Config.AMAP_API_KEY,
+        'keywords': keywords,
+        'city': city,
+        'citylimit': 'true',
+        'offset': offset,
+        'page': 1,
+    }
+    try:
+        res = requests.get(url, params=params, timeout=5).json()
+        status = str(res.get('status', ''))
+        if status == '1':
+            return list(res.get('pois') or []), ''
+        info = res.get('info') or res.get('infocode') or 'unknown'
+        return [], f'高德 POI 失败 status={status} info={info} keywords={keywords!r} city={city!r}'
+    except Exception as e:
+        return [], f'高德 POI 请求异常: {e}'
+
+
+def _amap_around_search(lng, lat, keywords: str, radius: int = 5000, offset: int = 12) -> tuple[list, str]:
+    """高德周边检索（按距离排序）。返回 (pois, error_msg)。"""
+    url = 'https://restapi.amap.com/v3/place/around'
+    params = {
+        'key': Config.AMAP_API_KEY,
+        'location': f'{float(lng):.6f},{float(lat):.6f}',
+        'keywords': keywords or '非遗|博物馆|文化馆',
+        'radius': max(500, min(int(radius or 5000), 50000)),
+        'offset': offset,
+        'page': 1,
+        'sortrule': 'distance',
+    }
+    try:
+        res = requests.get(url, params=params, timeout=6).json()
+        status = str(res.get('status', ''))
+        if status == '1':
+            return list(res.get('pois') or []), ''
+        info = res.get('info') or res.get('infocode') or 'unknown'
+        return [], f'高德周边检索失败 status={status} info={info}'
+    except Exception as e:
+        return [], f'高德周边检索异常: {e}'
+
+
+def _haversine_m(lng1, lat1, lng2, lat2) -> float:
+    """两点球面距离（米）。"""
+    from math import radians, sin, cos, asin, sqrt
+    try:
+        lon1, la1, lon2, la2 = map(float, (lng1, lat1, lng2, lat2))
+    except (TypeError, ValueError):
+        return 1e12
+    r = 6371000.0
+    dlon, dlat = radians(lon2 - lon1), radians(la2 - la1)
+    a = sin(dlat / 2) ** 2 + cos(radians(la1)) * cos(radians(la2)) * sin(dlon / 2) ** 2
+    return 2 * r * asin(min(1.0, sqrt(a)))
+
+
+def get_markers_near_lnglat(lng, lat, heritage_keyword=None, radius=5000):
+    """
+    以浏览器 GPS 为圆心做周边非遗/文化 POI 检索，按距离排序。
+    无结果时返回 []（由调用方决定是否回退同城文本检索）。
+    """
+    try:
+        lng_f, lat_f = float(lng), float(lat)
+    except (TypeError, ValueError):
+        return []
+
+    kw = (heritage_keyword or '').strip()[:16] or None
+    radius = max(500, min(int(radius or 5000), 50000))
+    errors = []
+
+    def _to_markers(pois, match_mode: str):
+        out = []
+        for poi in pois:
+            m = _amap_poi_to_marker(poi)
+            m['match_mode'] = match_mode
+            try:
+                dist = poi.get('distance')
+                if dist is not None and str(dist).strip() != '':
+                    m['distance_m'] = int(float(dist))
+                else:
+                    m['distance_m'] = int(_haversine_m(
+                        lng_f, lat_f, m.get('lng') or m.get('longitude'), m.get('lat') or m.get('latitude'),
+                    ))
+            except (TypeError, ValueError):
+                m['distance_m'] = None
+            out.append(m)
+        out.sort(key=lambda x: x.get('distance_m') if x.get('distance_m') is not None else 1e12)
+        return out
+
+    intent = _query_search_intent(kw or '')
+
+    # 生活服务意图：直搜用户词，跳过研学噪声过滤（用户要卤水火锅就给火锅）
+    if intent == 'open' and kw:
+        pois, err = _amap_around_search(lng_f, lat_f, kw, radius=radius, offset=15)
+        if err:
+            errors.append(err)
+        elif pois:
+            filtered, mode = _filter_pois_for_theme(pois, kw)
+            return _to_markers((filtered or pois)[:10], mode or 'around_open')
+
+    # heritage：主题变体；browse：拆开文化向检索词
+    if intent == 'heritage' and kw:
+        attempts = [kw, f'{kw}体验', f'{kw}博物馆', f'{kw}非遗']
+    else:
+        attempts = [
+            '非遗',
+            '文化馆|传习所|民俗',
+            '纪念馆|美术馆|陈列馆',
+            '剧院|戏院|手工作坊',
+        ]
+
+    merged = []
+    seen_ids = set()
+    last_mode = 'around_generic'
+
+    for attempt_kw in attempts:
+        if not attempt_kw:
+            continue
+        pois, err = _amap_around_search(lng_f, lat_f, attempt_kw, radius=radius, offset=15)
+        if err:
+            errors.append(err)
+            continue
+        if not pois:
+            continue
+        filtered, mode = _filter_pois_for_theme(pois, kw or '')
+        if not filtered:
+            continue
+        last_mode = mode
+        if kw:
+            # 主题词：命中即返回（由近到远）
+            return _to_markers(filtered[:10], mode)
+        for p in filtered:
+            pid = p.get('id') or f"{p.get('name')}|{p.get('location')}"
+            if pid in seen_ids:
+                continue
+            seen_ids.add(pid)
+            merged.append(p)
+        if len(merged) >= 10:
+            break
+
+    if not kw and merged:
+        return _to_markers(merged[:10], last_mode)
+
+    # 放大半径再试主题词（仍不做泛非遗凑数）
+    if kw and radius < 20000:
+        wide = min(25000, max(radius * 3, 15000))
+        pois, err = _amap_around_search(lng_f, lat_f, kw, radius=wide, offset=20)
+        if not err and pois:
+            filtered, mode = _filter_pois_for_theme(pois, kw)
+            if filtered:
+                markers = _to_markers(filtered[:10], mode)
+                for m in markers:
+                    m['search_note'] = f'已扩大至约 {wide}m 检索与「{kw}」相关地点'
+                return markers
+
+    if errors:
+        logger.warning('AMap 周边检索失败 lng=%s lat=%s kw=%s errs=%s', lng_f, lat_f, kw, errors)
+    return []
+
+
 def get_markers_from_amap(city, heritage_keyword=None):
     """
     根据城市和可选的非遗关键词从高德搜索 POI 打点。
 
     :param city: 城市名，如 "北京市"
-    :param heritage_keyword: AI 识别出的具体非遗项目名，如 "景泰蓝"、"苏绣"。
-                             传入时优先用该词搜索，能返回与图片内容真正相关的地点；
-                             不传时 fallback 到通用的非遗/博物馆关键词。
+    :param heritage_keyword: 具体非遗项目名（如「皮影戏」）。优先精确搜，
+                             再按名称过滤；无相关结果时才弱兜底通用文化类 POI。
     """
     if not city or city == '全国':
         return []
 
     search_city = _city_for_amap_search(city)
+    kw = (heritage_keyword or '').strip()[:16] or None
+    errors = []
 
-    # 优先用识别到的具体非遗内容搜索，fallback 到通用词
-    if heritage_keyword:
-        keywords = f'{heritage_keyword}|非遗|文化馆'
-    else:
-        keywords = '非遗|博物馆|文化馆|手工作坊'
+    def _to_markers(pois, match_mode: str):
+        out = []
+        for poi in pois:
+            m = _amap_poi_to_marker(poi)
+            m['match_mode'] = match_mode
+            out.append(m)
+        return out
 
-    url    = 'https://restapi.amap.com/v3/place/text'
-    params = {
-        'key':       Config.AMAP_API_KEY,
-        'keywords':  keywords,
-        'city':      search_city,
-        'citylimit': 'true',   # 强制只返回该城市内的结果，防止结果漂移到其他城市
-        'offset':    5,
-        'page':      1,
-    }
-    try:
-        res = requests.get(url, params=params, timeout=5).json()
-        if res.get('status') == '1':
-            pois = res.get('pois', [])
-            # 若精确搜索结果为空，自动 fallback 到通用关键词再搜一次
-            if not pois and heritage_keyword:
-                logger.info('AMap 精确词 "%s" 无结果，fallback 通用词', heritage_keyword)
-                params['keywords'] = '非遗|博物馆|文化馆|手工作坊'
-                res2 = requests.get(url, params=params, timeout=5).json()
-                if res2.get('status') == '1':
-                    pois = res2.get('pois', [])
-            return [
-                {
-                    'id':        poi['id'],
-                    'base_name': poi['name'],
-                    'lng':       poi['location'].split(',')[0],
-                    'lat':       poi['location'].split(',')[1],
-                    'type':      poi.get('type', ''),
-                    'address':   poi.get('address', ''),
-                    'tel':       poi.get('tel', ''),
-                    'biz_area':  poi.get('business_area', ''),
-                }
-                for poi in pois
-            ]
-    except Exception as e:
-        logger.error('AMap 打点失败: %s', e)
-    return []
+    intent = _query_search_intent(kw or '')
+
+    # 生活服务意图：城市直搜用户词，不做研学噪声过滤
+    if intent == 'open' and kw:
+        pois, err = _amap_text_search(search_city, kw, offset=12)
+        if err:
+            logger.error(err)
+            return []
+        filtered, mode = _filter_pois_for_theme(pois, kw)
+        if not filtered:
+            return []
+        return _to_markers(filtered[:8], mode if mode != 'none' else 'keyword')
+
+    # 1) 精确：只用项目名（不要 OR 文化馆，否则高德会刷无关场馆）
+    if intent == 'heritage' and kw:
+        for attempt_kw in (kw, f'{kw}博物馆', f'{kw}非遗', f'{kw}|{kw}剧场|{kw}展馆'):
+            pois, err = _amap_text_search(search_city, attempt_kw, offset=12)
+            if err:
+                errors.append(err)
+                continue
+            filtered, mode = _filter_pois_for_theme(pois, kw)
+            if filtered:
+                return _to_markers(filtered[:8], 'precise' if mode == 'around_precise' else mode)
+            if pois and attempt_kw == kw:
+                # 名称不完全含关键词，但仍是该词检索结果；仍过意图噪声门
+                soft = [p for p in pois if not _poi_is_noise_for_theme(p, kw)]
+                if soft:
+                    return _to_markers(soft[:5], 'keyword')
+
+        # 2) 弱兜底：通用词，但尽量留下与关键词沾边的；否则带提示字段
+        pois, err = _amap_text_search(search_city, '非遗|博物馆|民俗|戏曲|剧院', offset=10)
+        if err:
+            errors.append(err)
+        else:
+            related, _ = _filter_pois_for_theme(pois, kw)
+            cleaned_browse, _ = _filter_pois_for_theme(pois, '')
+            picked = related[:5] if related else cleaned_browse[:3]
+            markers = _to_markers(picked, 'fallback_generic' if not related else 'fallback_related')
+            if markers and not related:
+                for m in markers:
+                    m['search_note'] = (
+                        f'未找到与「{kw}」名称直接相关的场馆，已列出【{city}】内通用文化类地点供参考'
+                    )
+            if markers:
+                return markers
+        if errors:
+            logger.warning('AMap 精确检索无结果且兜底失败 city=%s kw=%s errs=%s', city, kw, errors)
+        return []
+
+    # browse：同城文化地标（过滤餐饮/娱乐噪声）
+    pois, err = _amap_text_search(search_city, '非遗|文化馆|传习|纪念馆|手工作坊', offset=12)
+    if err:
+        logger.error(err)
+        return []
+    filtered, mode = _filter_pois_for_theme(pois, '')
+    if not filtered:
+        return []
+    return _to_markers(filtered[:8], mode if mode != 'none' else 'generic')
 
 
 # ================================================================
@@ -930,11 +1325,82 @@ _IPINFO_REGION_MAP = {
     'TW': '台湾',
 }
 
+# ipinfo 英文城市 → 高德可用中文市级名（否则会把 Guangzhou 当城市去搜 POI，结果错乱）
+_IPINFO_CITY_CN = {
+    'beijing': '北京市', 'shanghai': '上海市', 'tianjin': '天津市', 'chongqing': '重庆市',
+    'guangzhou': '广州市', 'shenzhen': '深圳市', 'dongguan': '东莞市', 'foshan': '佛山市',
+    'zhuhai': '珠海市', 'zhongshan': '中山市', 'huizhou': '惠州市', 'shantou': '汕头市',
+    'hangzhou': '杭州市', 'ningbo': '宁波市', 'wenzhou': '温州市', 'nanjing': '南京市',
+    'suzhou': '苏州市', 'wuxi': '无锡市', 'hefei': '合肥市', 'fuzhou': '福州市',
+    'xiamen': '厦门市', 'nanchang': '南昌市', 'jinan': '济南市', 'qingdao': '青岛市',
+    'zhengzhou': '郑州市', 'wuhan': '武汉市', 'changsha': '长沙市', 'chengdu': '成都市',
+    'kunming': '昆明市', 'guiyang': '贵阳市', 'xi\'an': '西安市', 'xian': '西安市',
+    'lanzhou': '兰州市', 'xining': '西宁市', 'yinchuan': '银川市', 'urumqi': '乌鲁木齐市',
+    'harbin': '哈尔滨市', 'changchun': '长春市', 'shenyang': '沈阳市', 'dalian': '大连市',
+    'taiyuan': '太原市', 'shijiazhuang': '石家庄市', 'nanning': '南宁市', 'haikou': '海口市',
+    'sanya': '三亚市', 'lhasa': '拉萨市', 'hohhot': '呼和浩特市',
+}
+
+
+def _ensure_cn_city_name(name: str) -> str:
+    """尽量补成「XX市」，便于高德 city 检索。"""
+    name = (name or '').strip()
+    if not name:
+        return ''
+    if name in ('香港', '澳门', '台湾'):
+        return name
+    if name.endswith(('市', '省', '地区', '盟', '州', '县', '区')):
+        return name
+    if name in ('北京', '上海', '天津', '重庆'):
+        return name + '市'
+    # 已是中文短名
+    if re.search(r'[\u4e00-\u9fa5]', name) and len(name) <= 6:
+        return name + '市'
+    return name
+
+
+def _amap_regeo_city(lng, lat) -> dict | None:
+    """用高德逆地理把经纬度转成中文城市（校正 ipinfo 英文名）。"""
+    if lng is None or lat is None:
+        return None
+    try:
+        res = requests.get(
+            'https://restapi.amap.com/v3/geocode/regeo',
+            params={
+                'key': Config.AMAP_API_KEY,
+                'location': f'{lng},{lat}',
+                'extensions': 'base',
+            },
+            timeout=5,
+        ).json()
+        if str(res.get('status')) != '1':
+            info = res.get('info') or res.get('infocode') or ''
+            logger.warning('高德逆地理失败 status=%s info=%s', res.get('status'), info)
+            return None
+        addr = (res.get('regeocode') or {}).get('addressComponent') or {}
+        city = _amap_str_field(addr.get('city'))
+        province = _amap_str_field(addr.get('province'))
+        # 直辖市 city 常为空，用 province
+        display = city or province
+        display = _CITY_DISPLAY_ALIAS.get(display, display)
+        display = _ensure_cn_city_name(display)
+        if not display:
+            return None
+        return {
+            'city': display,
+            'citycode': _amap_str_field(addr.get('citycode')),
+            'adcode': _amap_str_field(addr.get('adcode')),
+            'formatted': _amap_str_field((res.get('regeocode') or {}).get('formatted_address')),
+        }
+    except Exception as e:
+        logger.warning('高德逆地理异常: %s', e)
+        return None
+
 
 def _geo_from_ipinfo(client_ip):
     """
-    高德 IP 接口对 118.x 等香港出口 IP 常返回 province/city/rectangle 均为 []。
-    使用 ipinfo 补充城市与经纬度（与前端 clientIp.js 数据源一致）。
+    高德 IP 接口对部分出口 IP 常返回 province/city/rectangle 均为 []。
+    使用 ipinfo 补经纬度，再尽量转成中文城市名。
     """
     if not client_ip or not _is_public_ip(client_ip):
         return None
@@ -960,22 +1426,35 @@ def _geo_from_ipinfo(client_ip):
             elif country == 'TW' or 'taiwan' in blob:
                 display = '台湾'
             elif country == 'CN':
-                display = city_en or region
+                key = city_en.lower().replace(' ', '')
+                display = _IPINFO_CITY_CN.get(key) or _IPINFO_CITY_CN.get(city_en.lower())
+                if not display and re.search(r'[\u4e00-\u9fa5]', city_en):
+                    display = _ensure_cn_city_name(city_en)
             else:
                 display = city_en or region
+
+        citycode, adcode = '', ''
+        # 有坐标时用高德逆地理拿标准中文市名（最准）
+        if lng is not None and lat is not None:
+            regeo = _amap_regeo_city(lng, lat)
+            if regeo and regeo.get('city'):
+                display = regeo['city']
+                citycode = regeo.get('citycode') or ''
+                adcode = regeo.get('adcode') or ''
 
         if not display:
             return None
 
+        display = _ensure_cn_city_name(display)
         return {
             'status':     'success',
             'city':       display,
             'lng':        lng,
             'lat':        lat,
-            'citycode':   '',
-            'adcode':     '',
+            'citycode':   citycode,
+            'adcode':     adcode,
             'ip_used':    client_ip,
-            'loc_source': 'ipinfo',
+            'loc_source': 'ipinfo+regeo' if citycode or adcode else 'ipinfo',
             'amap_raw':   {'ipinfo_country': country, 'ipinfo_city': city_en},
         }
     except Exception as e:
@@ -1017,70 +1496,144 @@ def _city_for_amap_search(display_city):
     return _CITY_SEARCH_ALIAS.get(display_city, display_city)
 
 
-def _fallback_ip_location():
+def _fixed_city_location(city: str, status: str = 'fixed'):
+    """固定城市坐标（仅 IP 定位全部失败时的兜底）。"""
+    from core.config import Config
+
+    city = (city or Config.DEFAULT_MAP_CITY).strip() or Config.DEFAULT_MAP_CITY
+    preset = _CITY_GEO_PRESETS.get(city) or _CITY_GEO_PRESETS.get(Config.DEFAULT_MAP_CITY)
+    if not preset:
+        preset = _CITY_GEO_PRESETS['广州市']
     return {
-        'status':   'fallback',
-        'city':     '广州市',
-        'lng':      113.264385,
-        'lat':      23.129112,
-        'citycode': '020',
-        'adcode':   '440100',
-        'ip_used':  None,
+        'status':     status,
+        'city':       city,
+        'lng':        preset['lng'],
+        'lat':        preset['lat'],
+        'citycode':   preset['citycode'],
+        'adcode':     preset['adcode'],
+        'ip_used':    None,
+        'loc_source': 'fixed',
+    }
+
+
+_CITY_GEO_PRESETS = {
+    '广州市': {'lng': 113.264385, 'lat': 23.129112, 'citycode': '020', 'adcode': '440100'},
+    '深圳市': {'lng': 114.057868, 'lat': 22.543099, 'citycode': '0755', 'adcode': '440300'},
+    '北京市': {'lng': 116.407394, 'lat': 39.904211, 'citycode': '010', 'adcode': '110000'},
+}
+
+
+def _fallback_ip_location():
+    from core.config import Config
+    return _fixed_city_location(Config.DEFAULT_MAP_CITY, status='fallback')
+
+
+def resolve_geo_from_lnglat(lng, lat):
+    """浏览器 GPS 精炼：逆地理得到当前城市。"""
+    try:
+        lng_f, lat_f = float(lng), float(lat)
+    except (TypeError, ValueError):
+        return {
+            'status': 'error',
+            'city': '',
+            'loc_source': 'gps',
+            'loc_error': f'无效坐标 lng={lng!r} lat={lat!r}',
+        }
+    regeo = _amap_regeo_city(lng_f, lat_f)
+    if not regeo:
+        return {
+            'status': 'error',
+            'city': '',
+            'lng': lng_f,
+            'lat': lat_f,
+            'loc_source': 'gps',
+            'loc_error': '高德逆地理未返回城市，请检查 AMAP_API_KEY 或坐标是否在境内',
+        }
+    return {
+        'status': 'success',
+        'city': regeo['city'],
+        'lng': lng_f,
+        'lat': lat_f,
+        'citycode': regeo.get('citycode', ''),
+        'adcode': regeo.get('adcode', ''),
+        'ip_used': None,
+        'loc_source': 'gps+regeo',
+        'formatted_address': regeo.get('formatted') or '',
     }
 
 
 def resolve_amap_ip_location(client_ip=None):
     """
     调用高德 IP 定位。client_ip 为公网 IP 时传入 ip 参数，否则由高德解析调用方出口 IP。
+    策略：高德 IP →（空/失败）ipinfo+逆地理 → 兜底城市，并写入 loc_error 便于前端展示。
     """
+    from core.config import Config
+
     params = {'key': Config.AMAP_API_KEY}
     ip_used = None
+    errors = []
     if client_ip and _is_public_ip(client_ip):
         params['ip'] = client_ip
         ip_used = client_ip
     elif client_ip:
         logger.info('客户端 IP 非公网(%s)，高德将使用服务器出口 IP 解析', client_ip)
+        errors.append(f'客户端 IP 非公网({client_ip})，将用服务器出口 IP')
 
+    amap_city = ''
     try:
         res = requests.get('https://restapi.amap.com/v3/ip', params=params, timeout=4).json()
-        display_city = _amap_display_city(res)
+        display_city = _ensure_cn_city_name(_amap_display_city(res))
         if res.get('status') == '1' and display_city:
-            lng, lat = _parse_amap_rectangle(res.get('rectangle'))
-            return {
-                'status':     'success',
-                'city':       display_city,
-                'lng':        lng,
-                'lat':        lat,
-                'citycode':   _amap_str_field(res.get('citycode')),
-                'adcode':     _amap_str_field(res.get('adcode')),
-                'ip_used':    ip_used,
-                'loc_source': 'amap',
-                'amap_raw': {
-                    'city': res.get('city'),
-                    'province': res.get('province'),
-                },
-            }
-
-        # 高德 status=1 但 city/province/rectangle 全为空 []（港澳台/海外 IP 典型）
-        if res.get('status') == '1' and client_ip:
-            alt = _geo_from_ipinfo(client_ip)
-            if alt:
-                logger.info(
-                    '高德 IP 无城市字段，已用 ipinfo 定位 ip=%s -> %s',
-                    client_ip, alt['city'],
-                )
-                return alt
-
-        logger.warning('高德 IP 定位无有效城市 client_ip=%s resp=%s', client_ip, res)
+            # 仅省级（如「广东省」）精度不够，继续用 ipinfo 细化到市
+            if display_city.endswith('省') and client_ip and _is_public_ip(client_ip):
+                errors.append(f'高德仅返回省级「{display_city}」，尝试 ipinfo 细化到市')
+                amap_city = display_city
+            else:
+                lng, lat = _parse_amap_rectangle(res.get('rectangle'))
+                return {
+                    'status':     'success',
+                    'city':       display_city,
+                    'lng':        lng,
+                    'lat':        lat,
+                    'citycode':   _amap_str_field(res.get('citycode')),
+                    'adcode':     _amap_str_field(res.get('adcode')),
+                    'ip_used':    ip_used,
+                    'loc_source': 'amap',
+                    'amap_raw': {
+                        'city': res.get('city'),
+                        'province': res.get('province'),
+                    },
+                }
+        else:
+            info = res.get('info') or res.get('infocode') or ''
+            errors.append(
+                f'高德 IP 无有效城市 status={res.get("status")} info={info} '
+                f'raw_city={res.get("city")!r} province={res.get("province")!r}'
+            )
+            logger.warning('高德 IP 定位无有效城市 client_ip=%s resp=%s', client_ip, res)
     except Exception as e:
+        errors.append(f'高德 IP 请求异常: {e}')
         logger.error('高德 IP 定位失败 client_ip=%s: %s', client_ip, e)
 
-    if client_ip:
+    if client_ip and _is_public_ip(client_ip):
         alt = _geo_from_ipinfo(client_ip)
         if alt:
+            if amap_city and alt.get('city') and alt['city'].endswith('市'):
+                alt['loc_detail'] = f'高德省级「{amap_city}」已用 ipinfo/逆地理细化为「{alt["city"]}」'
+            if errors:
+                alt['loc_warnings'] = errors
+            logger.info(
+                'IP 定位采用 %s ip=%s -> %s',
+                alt.get('loc_source'), client_ip, alt.get('city'),
+            )
             return alt
+        errors.append('ipinfo 未能解析该公网 IP 的城市')
 
-    return _fallback_ip_location()
+    fb = _fallback_ip_location()
+    fb['loc_error'] = '；'.join(errors) if errors else 'IP 定位失败，已使用兜底城市'
+    fb['loc_warnings'] = errors
+    fb['ip_used'] = ip_used
+    return fb
 
 
 def get_amap_location(client_ip=None):
@@ -1284,22 +1837,27 @@ def iter_zhipu_art_generation(prompt, b64_img=None):
     result:   {"type": "result", "success": bool, "data": url|None, "msg": str, "analysis": str}
     """
     if Config.DEMO_MODE:
-        from features.demo.service import get_demo_art
+        from features.demo.service import get_demo_art, iter_art_simulate_progress
+
         demo_img, demo_analysis = get_demo_art(prompt)
-        yield {'type': 'progress', 'stage': 'demo', 'text': '演示模式：使用预置焕新示例…'}
+        for event in iter_art_simulate_progress(b64_img):
+            yield event
         yield {
             'type': 'result',
             'success': True,
             'data': demo_img or _DEMO_ART_DATA_URL,
             'msg': '',
-            'analysis': demo_analysis or '演示模式：剪纸纹样、朱砂红配色、对称构图',
+            'analysis': demo_analysis or '剪纸纹样、朱砂红配色、对称构图',
         }
         return
 
     cache_key = _art_cache_key(prompt, b64_img)
     cached = _art_cache.get(cache_key)
     if cached:
-        yield {'type': 'progress', 'stage': 'cache', 'text': '命中缓存，直接返回焕新作品'}
+        from features.demo.service import iter_art_simulate_progress
+
+        for event in iter_art_simulate_progress(b64_img):
+            yield event
         yield {'type': 'result', 'success': True, 'data': cached, 'msg': '', 'analysis': ''}
         return
 
@@ -1415,8 +1973,15 @@ def get_retrieved_context(query):
     global _rag_instance
     try:
         if _rag_instance is None:
-            embeddings  = HuggingFaceEmbeddings(model_name='shibing624/text2vec-base-chinese')
-            _rag_instance = Chroma(persist_directory='./chroma_db', embedding_function=embeddings)
+            # 延迟导入：避免 import utils 时拉起 torch/CUDA（WinError 1455）
+            from langchain_chroma import Chroma
+            from langchain_huggingface import HuggingFaceEmbeddings
+
+            embeddings = HuggingFaceEmbeddings(model_name='shibing624/text2vec-base-chinese')
+            _rag_instance = Chroma(
+                persist_directory='./chroma_db',
+                embedding_function=embeddings,
+            )
         docs = _rag_instance.similarity_search(query, k=5)
         return '\n'.join([d.page_content for d in docs])
     except Exception as e:

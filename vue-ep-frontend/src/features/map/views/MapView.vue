@@ -6,7 +6,7 @@
         <el-icon class="panel-icon"><Location /></el-icon>
         <div>
           <h2 class="panel-title">周边非遗地图</h2>
-          <p class="panel-sub">基于 IP 定位，探索您身边的文化瑰宝</p>
+          <p class="panel-sub">仅浏览器精确位置（已关闭 IP 定位）</p>
         </div>
       </div>
 
@@ -19,7 +19,10 @@
         >
           <div class="jump-hint__accent" aria-hidden="true" />
           <div class="jump-hint__inner">
-            <span class="jump-hint__icon" aria-hidden="true">{{ fromAgent ? '🏮' : '📷' }}</span>
+            <el-icon class="jump-hint__icon" aria-hidden="true">
+              <ChatDotRound v-if="fromAgent" />
+              <Camera v-else />
+            </el-icon>
             <div class="jump-hint__body">
               <p class="jump-hint__title">{{ pendingAlertTitle }}</p>
               <p class="jump-hint__desc">地图已标注相关位置，点击列表或地图标点查看详情</p>
@@ -39,13 +42,14 @@
         <div class="city-row" :class="{ 'city-row--locating': loading && !city }">
           <el-icon class="city-icon"><Position /></el-icon>
           <div class="city-text">
-            <p class="city-label">当前定位</p>
+            <p class="city-label">当前定位 · {{ locModeLabel }}</p>
             <p class="city-name">
               <template v-if="city">{{ city }}</template>
               <span v-else class="city-name-pending">
-                正在定位<span class="city-dots"><i /><i /><i /></span>
+                {{ locHint || '正在请求浏览器定位' }}<span class="city-dots"><i /><i /><i /></span>
               </span>
             </p>
+            <p v-if="locHint && city" class="city-hint">{{ locHint }}</p>
           </div>
           <el-button size="small" :loading="loading" @click="reloadDefault" circle>
             <el-icon><Refresh /></el-icon>
@@ -53,10 +57,19 @@
         </div>
       </el-card>
 
+      <!-- 无 GPS 时必须点按钮授权（唯一定位入口） -->
+      <div v-if="showGpsCta" class="gps-cta">
+        <p class="gps-cta__title">需要浏览器精确位置</p>
+        <p class="gps-cta__desc">{{ locHint || '已关闭网络 IP 定位。请点击下方按钮并允许定位权限。' }}</p>
+        <el-button type="primary" :loading="loading" @click="requestPreciseGps">
+          授权并获取精确位置
+        </el-button>
+      </div>
+
       <!-- AI 介绍 -->
       <div class="ai-block" v-if="aiText">
         <div class="ai-header">
-          <span class="ai-avatar">🏮</span>
+          <span class="ai-avatar" aria-hidden="true">遗</span>
           <span class="ai-name">非遗星火向导</span>
         </div>
         <p class="ai-content">{{ aiText }}</p>
@@ -68,7 +81,7 @@
         <div class="list-title-row">
           <p class="list-title">
             <el-icon><MapLocation /></el-icon>
-            已标记地点（{{ markers.length }}处）
+            {{ listTitle }}
           </p>
           <el-button
             size="small"
@@ -76,7 +89,7 @@
             @click="openTourPlanner"
             class="tour-btn"
           >
-            🗺 规划全程
+            规划全程
           </el-button>
         </div>
         <div
@@ -87,7 +100,10 @@
           @click="focusMarker(m)"
         >
           <div class="marker-dot" :class="{ pulse: m.id === highlightedId }"></div>
-          <span>{{ m.base_name }}</span>
+          <div class="marker-text">
+            <span class="marker-name">{{ m.base_name }}</span>
+            <span v-if="formatMarkerDistance(m)" class="marker-dist">{{ formatMarkerDistance(m) }}</span>
+          </div>
           <el-tag
             v-if="selectedDest && selectedDest.id === m.id"
             size="small"
@@ -106,7 +122,7 @@
       <!-- ── 全程路线规划面板 ── -->
       <div class="route-section tour-section" v-if="tourMode">
         <div class="route-section-header">
-          <span class="route-icon">🏛️</span>
+          <el-icon class="route-icon"><MapLocation /></el-icon>
           <span class="route-title">全程路线规划</span>
           <el-button size="small" text type="info" @click="cancelTour" class="cancel-dest-btn">取消</el-button>
         </div>
@@ -126,7 +142,7 @@
               {{ locating ? '定位中…' : '获取位置' }}
             </el-button>
           </div>
-          <div class="coord-tip" v-if="originLng && originLat">✓ {{ originLabel }}</div>
+          <div class="coord-tip" v-if="originLng && originLat">{{ originLabel }}</div>
           <div class="coord-tip warn" v-else>请先点击"获取位置"或手动填写经纬度</div>
         </div>
 
@@ -167,7 +183,7 @@
             :class="{ active: tourMode === mode.key }"
             @click="tourMode = mode.key"
           >
-            <span class="mode-tab-icon">{{ mode.icon }}</span>
+            <el-icon class="mode-tab-icon"><component :is="mode.icon" /></el-icon>
             <span class="mode-tab-label">{{ mode.label }}</span>
           </div>
         </div>
@@ -188,18 +204,18 @@
         <div v-if="tourResult" class="route-result">
           <div class="route-summary-bar">
             <div class="summary-stat">
-              <span class="stat-icon">⏱</span>
+              <span class="stat-label">时长</span>
               <span class="stat-val">{{ formatDuration(tourResult.duration) }}</span>
             </div>
             <div class="summary-divider"></div>
             <div class="summary-stat">
-              <span class="stat-icon">📏</span>
+              <span class="stat-label">距离</span>
               <span class="stat-val">{{ formatDistance(tourResult.distance) }}</span>
             </div>
             <div class="summary-divider"></div>
             <div class="summary-stat">
-              <span class="stat-icon">📍</span>
-              <span class="stat-val">{{ tourStops.length }} 站</span>
+              <span class="stat-label">站数</span>
+              <span class="stat-val">{{ tourStops.length }}</span>
             </div>
           </div>
 
@@ -245,7 +261,7 @@
       <!-- ── 路线规划面板（选中终点后显示） ── -->
       <div class="route-section" v-if="selectedDest">
         <div class="route-section-header">
-          <span class="route-icon">🗺️</span>
+          <el-icon class="route-icon"><Guide /></el-icon>
           <span class="route-title">路线规划</span>
           <el-button
             size="small" text type="info"
@@ -285,7 +301,7 @@
             </el-button>
           </div>
           <div class="coord-tip" v-if="originLng && originLat">
-            ✓ {{ originLabel }}
+            {{ originLabel }}
           </div>
           <div class="coord-tip warn" v-else>
             请先点击"获取位置"或手动填写经纬度
@@ -308,7 +324,7 @@
             :class="{ active: activeMode === mode.key }"
             @click="selectMode(mode.key)"
           >
-            <span class="mode-tab-icon">{{ mode.icon }}</span>
+            <el-icon class="mode-tab-icon"><component :is="mode.icon" /></el-icon>
             <span class="mode-tab-label">{{ mode.label }}</span>
           </div>
         </div>
@@ -336,12 +352,12 @@
             </div>
             <div class="summary-divider"></div>
             <div class="summary-stat">
-              <span class="stat-icon">📏</span>
+              <span class="stat-label">距离</span>
               <span class="stat-val">{{ formatDistance(routeResult.distance) }}</span>
             </div>
             <div class="summary-divider" v-if="routeResult.cost"></div>
             <div class="summary-stat" v-if="routeResult.cost">
-              <span class="stat-icon">💰</span>
+              <span class="stat-label">费用</span>
               <span class="stat-val">{{ routeResult.cost }}</span>
             </div>
           </div>
@@ -386,7 +402,12 @@ import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useMapStore } from '@/features/map/stores/mapStore'
 import { getDefaultLocal, searchMapMarkers, fetchTtsPcm } from '@/api'
+import { getBrowserPreciseLocation } from '@/features/map/utils/browserGps'
 import HeritageLoadingPanel from '@/features/shared/components/HeritageLoadingPanel.vue'
+import {
+  Location, Position, Refresh, MapLocation, Delete, Aim,
+  ChatDotRound, Camera, Guide, Van, Bicycle, User,
+} from '@element-plus/icons-vue'
 
 const route = useRoute()
 
@@ -399,6 +420,35 @@ const loading  = ref(false)
 const fromSource    = ref(false)
 const fromAgent     = ref(false)
 const highlightedId = ref(null)
+/** gps | ip | fixed | pending */
+const locSource = ref('')
+const locHint = ref('')
+const gpsReady = ref(false)
+const searchMode = ref('')
+const searchRadius = ref(null)
+const locModeLabel = computed(() => {
+  if (gpsReady.value) return '浏览器精确位置'
+  if (loading.value) return '定位中'
+  return '等待授权'
+})
+const showGpsCta = computed(() => !loading.value && !gpsReady.value)
+const listTitle = computed(() => {
+  const n = markers.value.length
+  if (String(searchMode.value || '').startsWith('around')) {
+    const km = searchRadius.value ? Math.round(searchRadius.value / 1000) : null
+    return km ? `附近约 ${km}km（${n}处）` : `附近地标（${n}处）`
+  }
+  if (searchMode.value === 'city_fallback') return `同城参考（${n}处）`
+  return `已标记地点（${n}处）`
+})
+
+function formatMarkerDistance(m) {
+  const d = m?.distance_m
+  if (d == null || Number.isNaN(+d)) return ''
+  const n = +d
+  if (n < 1000) return `${Math.round(n)}m`
+  return `${(n / 1000).toFixed(n < 10000 ? 1 : 0)}km`
+}
 
 const pendingAlertTitle = computed(() => {
   const n = markers.value.length
@@ -427,9 +477,9 @@ const tourPolylines = []           // 地图上的全程折线列表
 const tourStopIds = computed(() => tourStops.value.map(s => s.id))
 
 const tourModes = [
-  { key: 'driving', icon: '🚗', label: '驾车' },
-  { key: 'cycling', icon: '🚲', label: '骑行' },
-  { key: 'walking', icon: '🚶', label: '步行' },
+  { key: 'driving', icon: Van, label: '驾车' },
+  { key: 'cycling', icon: Bicycle, label: '骑行' },
+  { key: 'walking', icon: User, label: '步行' },
 ]
 
 // 当前用户位置
@@ -440,10 +490,10 @@ const originCitycode = ref('010')
 const locating       = ref(false)
 
 const travelModes = [
-  { key: 'driving',  icon: '🚗', label: '驾车' },
-  { key: 'cycling',  icon: '🚲', label: '骑行' },
-  { key: 'walking',  icon: '🚶', label: '步行' },
-  { key: 'transit',  icon: '🚇', label: '公交' },
+  { key: 'driving', icon: Van, label: '驾车' },
+  { key: 'cycling', icon: Bicycle, label: '骑行' },
+  { key: 'walking', icon: User, label: '步行' },
+  { key: 'transit', icon: Van, label: '公交' },
 ]
 
 let map           = null
@@ -452,36 +502,19 @@ let markerObjects = []
 let routePolyline = null
 let routeMarkers  = []
 
-const loadAmapScript = () => new Promise((resolve, reject) => {
-  if (typeof window.AMap !== 'undefined') {
-    resolve()
-    return
-  }
-  const key = import.meta.env.VITE_AMAP_KEY || ''
-  const securityJsCode = import.meta.env.VITE_AMAP_SECURITY_JS_CODE || ''
-  if (!key) {
-    reject(new Error('VITE_AMAP_KEY is missing'))
-    return
-  }
-  if (securityJsCode) {
-    window._AMapSecurityConfig = { securityJsCode }
-  }
-  const script = document.createElement('script')
-  script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}&plugin=AMap.Geocoder`
-  script.onload = resolve
-  script.onerror = () => reject(new Error('AMap script load failed'))
-  document.head.appendChild(script)
-})
-
 onMounted(async () => {
   await nextTick()
-  try {
-    await loadAmapScript()
+  if (typeof window.AMap !== 'undefined') {
     initMap()
-  } catch (err) {
-    console.error(err)
-    ElMessage.error('高德地图未配置，请设置 VITE_AMAP_KEY')
-    return
+  } else {
+    const key = window.__AMAP_KEY__ || '6093701a8f925e7ac1af1156c7c5c30a'
+    await new Promise((resolve) => {
+      const script = document.createElement('script')
+      script.src = `https://webapi.amap.com/maps?v=2.0&key=${key}&plugin=AMap.Geocoder,AMap.Geolocation`
+      script.onload = resolve
+      document.head.appendChild(script)
+    })
+    initMap()
   }
   if (mapStore.hasPendingUpdate) {
     applyPendingMarkers()
@@ -514,48 +547,33 @@ watch(
   },
 )
 
-// ── 手动触发：获取当前位置（与打卡广场 useCurrentLocation 完全一致）──
+// ── 手动触发：路线起点用浏览器精确位置 ────────────────────────
 async function useCurrentLocation() {
   locating.value = true
+  try {
+    const { coords, error } = await getBrowserPreciseLocation({ timeoutMs: 12000 })
+    if (!coords) {
+      ElMessage.warning(error || '无法获取精确位置，请手动输入经纬度')
+      return
+    }
+    originLng.value = coords.lng
+    originLat.value = coords.lat
+    originLabel.value = `${coords.lng}, ${coords.lat}`
 
-  if (navigator.geolocation) {
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lng = parseFloat(pos.coords.longitude.toFixed(6))
-        const lat = parseFloat(pos.coords.latitude.toFixed(6))
-        originLng.value = lng
-        originLat.value = lat
-
-        // 逆地理编码获取可读地址 + citycode（公交需要）
-        if (window.AMap) {
-          window.AMap.plugin('AMap.Geocoder', () => {
-            const geocoder = new window.AMap.Geocoder()
-            geocoder.getAddress([lng, lat], (status, result) => {
-              if (status === 'complete' && result.regeocode) {
-                const addr = result.regeocode.addressComponent
-                if (addr?.citycode) originCitycode.value = addr.citycode
-                originLabel.value = result.regeocode.formattedAddress || `${lng}, ${lat}`
-              } else {
-                originLabel.value = `${lng}, ${lat}`
-              }
-            })
-          })
-        } else {
-          originLabel.value = `${lng}, ${lat}`
-        }
-
-        ElMessage.success(`定位成功：${lng}, ${lat}`)
-        locating.value = false
-      },
-      (err) => {
-        console.warn('浏览器定位失败：', err.message)
-        ElMessage.warning('无法获取GPS位置，请手动输入经纬度')
-        locating.value = false
-      },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
-    )
-  } else {
-    ElMessage.error('浏览器不支持定位，请手动输入经纬度')
+    if (window.AMap) {
+      window.AMap.plugin('AMap.Geocoder', () => {
+        const geocoder = new window.AMap.Geocoder()
+        geocoder.getAddress([coords.lng, coords.lat], (status, result) => {
+          if (status === 'complete' && result.regeocode) {
+            const addr = result.regeocode.addressComponent
+            if (addr?.citycode) originCitycode.value = addr.citycode
+            originLabel.value = result.regeocode.formattedAddress || originLabel.value
+          }
+        })
+      })
+    }
+    ElMessage.success(`定位成功：${coords.lng}, ${coords.lat}`)
+  } finally {
     locating.value = false
   }
 }
@@ -569,11 +587,11 @@ function applyPendingMarkers() {
   fromSource.value = true
   const kw = mapStore.pendingKeyword
   if (isAgent && kw) {
-    aiText.value = `已为您在【${mapStore.pendingCity}】标注与「${kw}」相关的 ${markers.value.length} 处文化地标。`
+    aiText.value = `已在【${mapStore.pendingCity}】标注与「${kw}」相关的 ${markers.value.length} 处地标。`
   } else if (isAgent) {
-    aiText.value = `已为您在【${mapStore.pendingCity}】标注 Agent 检索到的 ${markers.value.length} 处文化地标。`
+    aiText.value = `已在【${mapStore.pendingCity}】标注 Agent 检索到的 ${markers.value.length} 处地标。`
   } else {
-    aiText.value = `已为您定位到【${mapStore.pendingCity}】，地图已标记识别出的非遗相关地标。`
+    aiText.value = `已定位到【${mapStore.pendingCity}】，并标出识图相关地标。`
   }
   mapStore.consumeUpdate()
   centerMapOnMarkers()
@@ -612,52 +630,124 @@ function centerMapOnMarkers() {
   map.setZoom(markers.value.length === 1 ? 14 : 12)
 }
 
-// ── 加载默认 IP 定位数据 ──────────────────────────────────────
-async function loadDefaultData() {
+function applyDefaultLocalResult(data, { recenterAlways = false } = {}) {
+  city.value = data.city || ''
+  aiText.value = data.ai_text || ''
+  markers.value = data.markers || []
+  locSource.value = data.loc_source || ''
+  searchMode.value = data.search_mode || ''
+  searchRadius.value = data.search_radius ?? null
+  gpsReady.value = String(data.loc_source || '').startsWith('gps') && !!data.city
+  console.info('[地图定位]', {
+    city: data.city,
+    loc_source: data.loc_source,
+    search_mode: data.search_mode,
+    search_radius: data.search_radius,
+    lng: data.lng,
+    lat: data.lat,
+  })
+  if (gpsReady.value) {
+    const nearHint = String(searchMode.value || '').startsWith('around')
+      ? ` · 周边 ${searchRadius.value ? Math.round(searchRadius.value / 1000) + 'km' : '检索'}`
+      : searchMode.value === 'city_fallback'
+        ? ' · 附近无点，已用同城参考'
+        : ''
+    locHint.value = data.formatted_address
+      ? `GPS · ${data.formatted_address}${nearHint}`
+      : `GPS · ${data.lng}, ${data.lat}${nearHint}`
+    originLng.value = +data.lng
+    originLat.value = +data.lat
+    if (data.formatted_address) originLabel.value = data.formatted_address
+    if (data.citycode) originCitycode.value = data.citycode
+  }
+  // 周边模式：以 GPS 为中心；同城回退：仍以 GPS 为中心但缩小缩放
+  if (map && data.lng != null && data.lat != null && gpsReady.value) {
+    map.setCenter([+data.lng, +data.lat])
+    const around = String(searchMode.value || '').startsWith('around')
+    map.setZoom(around ? (markers.value.length ? 14 : 13) : 12)
+  } else if (recenterAlways) {
+    centerMapOnMarkers()
+  }
+  if (map) drawMarkers(false)
+}
+
+/** 仅浏览器 GPS：无坐标则不请求后端 */
+async function loadByPreciseGps({ timeoutMs = 20000 } = {}) {
+  locHint.value = '正在请求浏览器定位权限…'
+  locSource.value = ''
+  gpsReady.value = false
+  city.value = ''
+  markers.value = []
+  aiText.value = ''
+
+  const { coords, error } = await getBrowserPreciseLocation({
+    timeoutMs,
+    maximumAge: 0,
+  })
+  if (!coords) {
+    locHint.value = error || '未获得浏览器坐标'
+    ElMessage.warning(locHint.value)
+    return
+  }
+
+  locHint.value = `已获 GPS ${coords.lng}, ${coords.lat}，正在解析城市…`
+  mapStore.setLastGps(coords)
+  try {
+    const res = await getDefaultLocal(false, { lng: coords.lng, lat: coords.lat })
+    applyDefaultLocalResult(res.data, { recenterAlways: true })
+    mapStore.setLastGps({
+      ...coords,
+      city: res.data?.city || '',
+      citycode: res.data?.citycode || '',
+    })
+    ElMessage.success(`已精确定位到【${res.data.city}】`)
+  } catch (e) {
+    const msg = e?.response?.data?.loc_error || e?.response?.data?.ai_text || e?.message || '定位接口失败'
+    locHint.value = msg
+    gpsReady.value = false
+    ElMessage.error(msg)
+  }
+}
+
+/** 用户点击触发（唯一入口，便于弹出定位授权） */
+async function requestPreciseGps() {
+  fromSource.value = false
+  fromAgent.value = false
   loading.value = true
   try {
-    const res = await getDefaultLocal()
-    city.value    = res.data.city
-    aiText.value  = res.data.ai_text
-    markers.value = res.data.markers || []
-    if (import.meta.env.DEV && res.data.ip_used) {
-      console.info('[地图定位]', res.data.city, 'IP=', res.data.ip_used, res.data)
-    }
-    centerMapOnMarkers()
-    if (map && res.data.lng != null && res.data.lat != null && !markers.value.length) {
-      map.setCenter([+res.data.lng, +res.data.lat])
-      map.setZoom(10)
-    }
-    if (map) drawMarkers(false)
+    await loadByPreciseGps({ timeoutMs: 20000 })
   } catch (e) {
     console.error(e)
+    ElMessage.error('精确定位失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadDefaultData() {
+  // # 已注释：进页不再自动走 IP
+  // const res = await getDefaultLocal(false, null)
+  locHint.value = '请点击下方按钮授权浏览器精确位置'
+  gpsReady.value = false
+  city.value = ''
+  markers.value = []
+  aiText.value = ''
+  // 进页直接尝试一次 GPS（部分浏览器允许）；失败则显示授权按钮
+  loading.value = true
+  try {
+    await loadByPreciseGps({ timeoutMs: 12000 })
   } finally {
     loading.value = false
   }
 }
 
 async function reloadDefault() {
-  fromSource.value    = false
-  fromAgent.value     = false
+  fromSource.value = false
+  fromAgent.value = false
   highlightedId.value = null
-  selectedDest.value  = null
+  selectedDest.value = null
   clearRoute()
-  loading.value = true
-  try {
-    const res = await getDefaultLocal(true)
-    city.value    = res.data.city
-    aiText.value  = res.data.ai_text
-    markers.value = res.data.markers || []
-    if (map && res.data.lng != null && res.data.lat != null) {
-      map.setCenter([+res.data.lng, +res.data.lat])
-      map.setZoom(markers.value.length ? 12 : 10)
-    }
-    if (map) drawMarkers(false)
-  } catch (e) {
-    console.error(e)
-  } finally {
-    loading.value = false
-  }
+  await requestPreciseGps()
 }
 
 // ── 初始化高德地图 ────────────────────────────────────────────
@@ -749,13 +839,13 @@ function popupIntroText(item) {
   const name = (item.base_name || '').trim()
   const addr = (item.address || '').trim()
   if (!intro) {
-    return addr ? '欢迎实地探访，感受非遗文化魅力。' : '传统文化地标，欢迎实地探访。'
+    return addr ? `位于${addr}。` : '本地文化相关地标。'
   }
   if (name && addr && intro === `【${name}】，${addr}。`) {
-    return '欢迎实地探访，感受非遗文化魅力。'
+    return addr ? `位于${addr}。` : '本地文化相关地标。'
   }
   if (name && intro === `【${name}】`) {
-    return '欢迎实地探访，感受非遗文化魅力。'
+    return '本地文化相关地标。'
   }
   return intro
 }
@@ -767,14 +857,14 @@ function buildPopup(item) {
   const intro = escapePopupHtml(popupIntroText(item))
   const typeTag = item.type ? escapePopupHtml(String(item.type).split(';')[0]) : ''
   const addressBlock = addr
-    ? `<p class="heritage-card-address"><span class="heritage-card-addr-icon" aria-hidden="true">📍</span>${addr}</p>`
+    ? `<p class="heritage-card-address">${addr}</p>`
     : ''
   const typeBlock = typeTag ? `<span class="heritage-card-type">${typeTag}</span>` : ''
 
   return `<div class="heritage-card">
     <button class="popup-close-btn" title="关闭">×</button>
     <div class="heritage-card-header">
-      <span class="heritage-card-icon" aria-hidden="true">🏛</span>
+      <span class="heritage-card-icon" aria-hidden="true"></span>
       <div class="heritage-card-title-wrap">
         <span class="heritage-card-name">${name}</span>
         ${typeBlock}
@@ -783,7 +873,7 @@ function buildPopup(item) {
     ${addressBlock}
     <div class="heritage-card-body">${intro}</div>
     <button class="popup-route-btn ${isSelected ? 'selected' : ''}">
-      ${isSelected ? '✓ 已选为终点' : '🗺️ 规划路线到这里'}
+      ${isSelected ? '已选为终点' : '规划路线到这里'}
     </button>
   </div>`
 }
@@ -1074,7 +1164,7 @@ function drawRouteOnMap(data, mode) {
         imageSize: new AMap.Size(32, 32)
       }),
       label: {
-        content: `<div class="route-stop-label origin-label">📍 起点</div>`,
+        content: `<div class="route-stop-label origin-label">起点</div>`,
         direction: 'top'
       },
       zIndex: 200,
@@ -1094,7 +1184,7 @@ function drawRouteOnMap(data, mode) {
       imageSize: new AMap.Size(32, 32)
     }),
     label: {
-      content: `<div class="route-stop-label dest-label">🏛 ${selectedDest.value.base_name}</div>`,
+      content: `<div class="route-stop-label dest-label">${selectedDest.value.base_name}</div>`,
       direction: 'top'
     },
     zIndex: 201,
@@ -1276,6 +1366,32 @@ function formatDistance(meter) {
 .city-text { flex: 1; min-width: 0; }
 .city-label { font-size: 11px; color: var(--color-text-muted); }
 .city-name { font-size: 15px; color: var(--color-text-primary); font-weight: 600; margin-top: 1px; }
+.city-hint {
+  margin: 4px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--color-text-muted);
+  max-width: 220px;
+}
+.gps-cta {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(212, 168, 83, 0.45);
+  background: rgba(212, 168, 83, 0.12);
+}
+.gps-cta__title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e8c57a;
+}
+.gps-cta__desc {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-muted);
+}
 .city-name-pending {
   display: inline-flex;
   align-items: baseline;
@@ -1317,7 +1433,7 @@ function formatDistance(meter) {
   padding: 14px;
 }
 .ai-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.ai-avatar { font-size: 16px; }
+.ai-avatar { font-family: var(--font-serif); font-size: 14px; width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; background: linear-gradient(135deg, var(--color-accent-teal), #2a7066); color: #fff; }
 .ai-name { font-size: 12px; color: var(--color-accent-teal); font-weight: 600; }
 .ai-content { font-size: 13px; color: var(--color-text-secondary); line-height: 1.7; }
 
@@ -1362,7 +1478,7 @@ function formatDistance(meter) {
 .stop-num {
   width: 18px; height: 18px; border-radius: 50%;
   background: var(--color-accent-teal);
-  color: #fff; font-size: 10px; font-weight: 700;
+  color: #fff; font-size: 10px; font-weight: 600;
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0;
 }
@@ -1375,17 +1491,35 @@ function formatDistance(meter) {
   display: flex; align-items: center; gap: 10px;
   padding: 8px 10px; border-radius: var(--radius-sm);
   font-size: 13px; color: var(--color-text-secondary);
-  cursor: pointer; transition: all 0.15s;
+  cursor: pointer; transition: color 0.15s, background-color 0.15s, border-color 0.15s;
 }
 .marker-item:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
 .marker-item.highlighted {
   background: rgba(61,158,140,0.12);
   color: var(--color-accent-teal);
 }
+.marker-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.marker-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.marker-dist {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  letter-spacing: 0.2px;
+}
+.marker-item.highlighted .marker-dist { color: rgba(61,158,140,0.85); }
 .marker-dot {
   width: 6px; height: 6px; border-radius: 50%;
   background: var(--color-accent-teal); flex-shrink: 0;
-  transition: all 0.2s;
+  transition: color 0.2s, background-color 0.2s, border-color 0.2s;
 }
 .marker-dot.pulse {
   background: #c0392b;
@@ -1395,8 +1529,8 @@ function formatDistance(meter) {
 .dest-tag { margin-left: auto; flex-shrink: 0; }
 
 @keyframes dot-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(192,57,43,0.4); }
-  50%       { box-shadow: 0 0 0 6px rgba(192,57,43,0); }
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.55; }
 }
 
 /* ── 路线规划区块 ── */
@@ -1409,7 +1543,7 @@ function formatDistance(meter) {
   display: flex; align-items: center; gap: 7px;
 }
 .route-icon  { font-size: 15px; }
-.route-title { font-size: 12px; font-weight: 700; color: var(--color-accent-teal); letter-spacing: 1px; flex: 1; }
+.route-title { font-size: 12px; font-weight: 600; color: var(--color-accent-teal); letter-spacing: 0.2px; flex: 1; }
 .cancel-dest-btn { padding: 0 4px; font-size: 11px; }
 
 /* 起点手动定位块 */
@@ -1464,7 +1598,7 @@ function formatDistance(meter) {
   padding: 8px 4px; border-radius: var(--radius-sm);
   border: 1px solid var(--color-border);
   background: var(--color-bg-card);
-  cursor: pointer; transition: all 0.18s;
+  cursor: pointer; transition: color 0.18s, background-color 0.18s, border-color 0.18s;
 }
 .mode-tab:hover {
   border-color: var(--color-accent-teal);
@@ -1494,7 +1628,7 @@ function formatDistance(meter) {
 }
 .summary-stat { display: flex; align-items: center; gap: 5px; }
 .stat-icon { font-size: 14px; }
-.stat-val { font-size: 13px; font-weight: 700; color: var(--color-text-primary); }
+.stat-val { font-size: 13px; font-weight: 600; color: var(--color-text-primary); }
 .summary-divider { width: 1px; height: 16px; background: var(--color-border); }
 
 /* 全程规划分段 */
@@ -1518,7 +1652,7 @@ function formatDistance(meter) {
 .seg-badge {
   width: 18px; height: 18px; border-radius: 50%;
   background: var(--color-accent-teal);
-  color: #fff; font-size: 10px; font-weight: 700;
+  color: #fff; font-size: 10px; font-weight: 600;
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0;
 }
@@ -1540,7 +1674,7 @@ function formatDistance(meter) {
 .step-num {
   width: 18px; height: 18px; border-radius: 50%;
   background: var(--color-accent-teal);
-  color: #fff; font-size: 10px; font-weight: 700;
+  color: #fff; font-size: 10px; font-weight: 600;
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0; margin-top: 1px;
 }
@@ -1604,7 +1738,7 @@ function formatDistance(meter) {
   display: flex; flex-direction: column; gap: 4px; min-width: 0;
 }
 .heritage-card-name {
-  font-size: 14px; font-weight: 700; color: #C9A84C; letter-spacing: 0.5px; line-height: 1.3;
+  font-size: 14px; font-weight: 600; color: #C9A84C; letter-spacing: 0.5px; line-height: 1.3;
 }
 .heritage-card-type {
   display: inline-block; align-self: flex-start;
@@ -1632,7 +1766,7 @@ function formatDistance(meter) {
   border: 1px solid rgba(61,158,140,0.5);
   background: rgba(61,158,140,0.12);
   color: #3d9e8c; font-size: 12px; font-weight: 600;
-  cursor: pointer; transition: all 0.18s;
+  cursor: pointer; transition: color 0.18s, background-color 0.18s, border-color 0.18s;
 }
 .popup-route-btn:hover {
   background: rgba(61,158,140,0.25);
@@ -1654,7 +1788,7 @@ function formatDistance(meter) {
 /* 全程路线编号标记 */
 .tour-num-marker {
   width: 28px; height: 28px; border-radius: 50%;
-  color: #fff; font-size: 12px; font-weight: 700;
+  color: #fff; font-size: 12px; font-weight: 600;
   display: flex; align-items: center; justify-content: center;
   border: 2px solid rgba(255,255,255,0.8);
   box-shadow: 0 2px 8px rgba(0,0,0,0.4);

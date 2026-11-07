@@ -73,7 +73,7 @@ export async function ensureClientPublicIp(force = false) {
   }
 
   if (import.meta.env.DEV && !cachedIp) {
-    console.warn('[IP定位] 无法获取公网 IP，后端可能按本机真实出口定位（易显示广州）')
+    console.warn('[IP定位] 无法获取公网 IP，后端将改用服务器出口 IP 或兜底城市')
   }
   return cachedIp
 }

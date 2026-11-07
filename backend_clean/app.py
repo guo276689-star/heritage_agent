@@ -51,12 +51,10 @@ def create_app():
             admin = User(username='admin', password_hash=correct_hash, role=1)
             db.session.add(admin)
             db.session.commit()
-            print('[INFO] 管理员账号已创建，请登录后修改密码')
         elif admin.password_hash == 'pbkdf2:sha256:260000$placeholder_change_me' \
              or not admin.password_hash.startswith('pbkdf2:sha256:260000$') or len(admin.password_hash) < 50:
             admin.password_hash = correct_hash
             db.session.commit()
-            print('[INFO] 管理员密码哈希已自动修复')
 
     return app
 

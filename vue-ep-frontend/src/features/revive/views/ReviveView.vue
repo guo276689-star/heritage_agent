@@ -1,10 +1,10 @@
-﻿<template>
+<template>
   <div class="page-wrapper">
     <div class="page-header">
       <el-icon class="ph-icon"><MagicStick /></el-icon>
       <div>
         <h2 class="ph-title">非遗数字焕新</h2>
-        <p class="ph-sub">上传非遗图片，输入创意描述，AI 为您重构现代数字艺术品</p>
+        <p class="ph-sub">上传参考图并填写描述，生成数字非遗创作图</p>
       </div>
     </div>
 
@@ -37,7 +37,6 @@
               :class="{ active: prompt === s.prompt }"
               @click="prompt = s.prompt"
             >
-              <span class="style-emoji">{{ s.emoji }}</span>
               <span>{{ s.label }}</span>
             </div>
           </div>
@@ -56,10 +55,10 @@
         <el-button
           type="primary" size="large" :loading="generating"
           :disabled="!prompt" @click="runRevive"
-          style="width:100%; letter-spacing:3px; height:44px;"
+          style="width:100%; height:44px;"
         >
           <el-icon v-if="!generating"><MagicStick /></el-icon>
-          {{ generating ? btnText : '✦ 立即施展焕新魔法' }}
+          {{ generating ? btnText : '开始数字焕新' }}
         </el-button>
       </div>
 
@@ -70,7 +69,7 @@
           <div class="waiting-animation" :class="{ 'stage-glm': btnPhase <= 1, 'stage-cogview': btnPhase >= 2 }">
             <div class="orbit-ring ring-glm"></div>
             <div class="orbit-ring ring-2 ring-cogview"></div>
-            <div class="orbit-core">{{ btnPhase >= 2 ? '🖌️' : '🔍' }}</div>
+            <div class="orbit-core">{{ btnPhase >= 2 ? '绘' : '析' }}</div>
           </div>
           <p class="waiting-text">{{ progressText || btnText }}</p>
           <ul v-if="progressLog.length" class="progress-log">
@@ -135,10 +134,10 @@ const lastPromptShort = computed(() => lastPrompt.value.slice(0, 40) + (lastProm
 let phaseTimer = null
 
 const styleTags = [
-  { label: '赛博朋克', emoji: '🌃', prompt: '将此非遗元素重构为赛博朋克风格，保留其核心文化特征，融入霓虹灯效、全息投影与未来科技感机械零件，背景为雨夜的赛博都市，电影级光影，8K超高清。' },
-  { label: '3D潮玩', emoji: '🎎', prompt: '将此非遗元素重构为泡泡玛特(Popmart)风格的3D潮玩盲盒手办。角色Q版精致可爱，采用光滑的树脂材质，边缘圆润，明亮温暖的工作室打光，C4D建模质感。' },
-  { label: '国潮插画', emoji: '🎨', prompt: '将此非遗元素转化为高质量的国风潮流手绘插画，使用中国传统色彩（朱砂红、石青、石绿），线条流畅且具有张力，结合现代平面设计排版感。' },
-  { label: '敦煌壁画', emoji: '🏛️', prompt: '将此非遗元素转化为敦煌壁画风格，使用古老的矿物颜料色彩（土黄、朱砂、石青），带有岁月斑驳的肌理感，融入飞天、祥云等传统意象，神秘庄严。' },
+  { label: '赛博朋克', prompt: '将此非遗元素重构为赛博朋克风格，保留其核心文化特征，融入霓虹灯效、全息投影与未来科技感机械零件，背景为雨夜的赛博都市，电影级光影，8K超高清。' },
+  { label: '3D潮玩', prompt: '将此非遗元素重构为泡泡玛特(Popmart)风格的3D潮玩盲盒手办。角色Q版精致可爱，采用光滑的树脂材质，边缘圆润，明亮温暖的工作室打光，C4D建模质感。' },
+  { label: '国潮插画', prompt: '将此非遗元素转化为高质量的国风潮流手绘插画，使用中国传统色彩（朱砂红、石青、石绿），线条流畅且具有张力，结合现代平面设计排版感。' },
+  { label: '敦煌壁画', prompt: '将此非遗元素转化为敦煌壁画风格，使用古老的矿物颜料色彩（土黄、朱砂、石青），带有岁月斑驳的肌理感，融入飞天、祥云等传统意象，神秘庄严。' },
 ]
 
 function onFileChange(file) {
@@ -261,7 +260,7 @@ async function downloadArt() {
 
 .config-card { background: var(--color-bg-panel) !important; border-color: var(--color-border) !important; }
 :deep(.el-card__body) { padding: 14px !important; }
-.card-label { font-size: 11px; color: var(--color-text-muted); margin-bottom: 8px; letter-spacing: 1px; text-transform: uppercase; }
+.card-label { font-size: 11px; color: var(--color-text-muted); margin-bottom: 8px; letter-spacing: 0.2px; }
 
 .revive-uploader :deep(.el-upload-dragger) {
   background: var(--color-bg-base) !important;
@@ -280,7 +279,7 @@ async function downloadArt() {
   padding: 8px 10px; border-radius: var(--radius-sm);
   border: 1px solid var(--color-border);
   font-size: 12px; color: var(--color-text-secondary);
-  cursor: pointer; transition: all 0.2s;
+  cursor: pointer; transition: color 0.2s, background-color 0.2s, border-color 0.2s;
 }
 .style-tag:hover { border-color: var(--color-accent-teal); color: var(--color-accent-teal); background: rgba(61,158,140,0.06); }
 .style-tag.active { border-color: var(--color-accent-teal); background: rgba(61,158,140,0.12); color: var(--color-accent-teal); }
@@ -302,8 +301,8 @@ async function downloadArt() {
   animation: spin 1.5s linear infinite;
 }
 .ring-2 { inset: 12px; border-top-color: var(--color-accent-gold); animation-duration: 2.5s; animation-direction: reverse; }
-.stage-glm .ring-glm { border-top-color: var(--color-accent-teal); box-shadow: 0 0 12px rgba(61,158,140,0.4); }
-.stage-cogview .ring-cogview { border-top-color: var(--color-accent-gold); box-shadow: 0 0 12px rgba(201,168,76,0.35); }
+.stage-glm .ring-glm { border-top-color: var(--color-accent-teal);  }
+.stage-cogview .ring-cogview { border-top-color: var(--color-accent-gold);  }
 .orbit-core { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 32px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .waiting-text { color: var(--color-accent-teal); font-size: 14px; margin-bottom: 6px; }

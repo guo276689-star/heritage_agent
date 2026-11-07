@@ -80,7 +80,7 @@ html, body, #app {
   color: var(--color-text-secondary) !important;
   border-radius: var(--radius-sm) !important;
   margin: 2px 8px !important;
-  transition: all 0.2s ease !important;
+  transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease !important;
 }
 
 .el-menu-item:hover,

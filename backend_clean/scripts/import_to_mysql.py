@@ -8,7 +8,6 @@ def init_mysql_graph():
     print("⏳ 连接 MySQL 数据库...")
     conn = pymysql.connect(
         host=Config.DB_HOST,
-        port=Config.DB_PORT,
         user=Config.DB_USER,
         password=Config.DB_PASS,
         database=Config.DB_NAME,

@@ -20,7 +20,6 @@ class MySQLGraphRAG:
         self.llm_call  = llm_func
         self.db_config = {
             'host':        Config.DB_HOST,
-            'port':        Config.DB_PORT,
             'user':        Config.DB_USER,
             'password':    Config.DB_PASS,
             'database':    Config.DB_NAME,

@@ -14,9 +14,23 @@ export const useMapStore = defineStore('map', {
     lastAgentMarkers: [],
     lastAgentCity: '',
     lastAgentKeyword: '',
+    /** 浏览器 GPS 缓存，供对话 Agent 附近检索 / 路线 */
+    lastGps: null, // { lng, lat, accuracy?, city?, citycode?, source?, ts }
   }),
 
   actions: {
+    setLastGps(coords) {
+      if (!coords || coords.lng == null || coords.lat == null) return
+      this.lastGps = {
+        lng: coords.lng,
+        lat: coords.lat,
+        accuracy: coords.accuracy,
+        city: coords.city || this.lastGps?.city || '',
+        citycode: coords.citycode || this.lastGps?.citycode || '',
+        source: coords.source || 'browser-gps',
+        ts: Date.now(),
+      }
+    },
     pushMarkersFromSource(markers, city) {
       this.pendingMarkers = markers || []
       this.pendingCity = city || ''

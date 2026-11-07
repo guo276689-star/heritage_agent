@@ -35,11 +35,11 @@
       <div class="info-desc">
         <template v-if="mode === 'heritage'">
           <el-icon color="var(--color-accent-gold)"><InfoFilled /></el-icon>
-          展示知识图谱中非遗项目（传承人、技艺、保护单位等）的地理分布热力图
+          知识图谱中非遗项目（传承人、技艺、保护单位等）的地理分布
         </template>
         <template v-else>
           <el-icon color="var(--color-accent-teal)"><InfoFilled /></el-icon>
-          展示用户审核通过的打卡记录地理分布热力图
+          审核通过的用户打卡记录地理分布
         </template>
       </div>
       <div class="info-count">

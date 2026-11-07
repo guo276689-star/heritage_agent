@@ -38,7 +38,7 @@
             <el-icon><Timer /></el-icon> {{ timeLeft }}s
           </span>
           <transition name="combo-pop">
-            <span v-if="comboCount >= 2" class="combo-badge">🔥 {{ comboCount }} 连击</span>
+            <span v-if="comboCount >= 2" class="combo-badge">{{ comboCount }} 连击</span>
           </transition>
         </div>
       </div>
@@ -95,7 +95,7 @@
       <div class="result-card">
 
         <div class="result-title">
-          <span class="result-emoji">{{ resultEmoji }}</span>
+          <span v-if="resultEmoji" class="result-emoji">{{ resultEmoji }}</span>
           闯关完成！
         </div>
 
@@ -198,7 +198,7 @@
     <!-- ══ 介绍页（初始状态） ═══════════════════════════════ -->
     <div v-else class="quiz-intro">
       <div class="intro-card">
-        <div class="intro-icon">🏮</div>
+        <div class="intro-icon" aria-hidden="true">遗</div>
         <div class="intro-title">AI 非遗闯关答题</div>
         <div class="intro-desc">
           讯飞星火大模型根据非遗知识图谱动态出题，<br>
@@ -265,10 +265,10 @@ const progressPct = computed(() =>
 )
 const scoreArc    = computed(() => (finalScore.value / 100) * 327)
 const resultEmoji = computed(() => {
-  if (finalScore.value >= 90) return '🏆'
-  if (finalScore.value >= 70) return '🎉'
-  if (finalScore.value >= 50) return '👍'
-  return '📚'
+  if (finalScore.value >= 90) return ""
+  if (finalScore.value >= 70) return ''
+  if (finalScore.value >= 50) return ""
+  return ""
 })
 
 // ─── 答题核心 ─────────────────────────────────────────────────
@@ -511,7 +511,7 @@ onUnmounted(() => {
 .q-score b { color: var(--color-accent-gold); }
 .combo-badge {
   color: var(--color-accent-gold);
-  font-weight: 700;
+  font-weight: 600;
   font-size: 13px;
   animation: combo-pulse 0.6s ease;
 }
@@ -539,7 +539,7 @@ onUnmounted(() => {
   padding: 28px 32px;
 }
 .q-label {
-  font-size: 11px; font-weight: 700; letter-spacing: 1px;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.2px;
   color: var(--color-accent-teal); margin-bottom: 12px;
 }
 .q-text {
@@ -556,7 +556,7 @@ onUnmounted(() => {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: color 0.2s, background-color 0.2s, border-color 0.2s;
   background: var(--color-bg-hover);
 }
 .option-btn:hover:not(.opt-correct):not(.opt-wrong):not(.opt-dim) {
@@ -568,7 +568,7 @@ onUnmounted(() => {
   display: flex; align-items: center; justify-content: center;
   border-radius: 50%;
   background: var(--color-border);
-  font-size: 12px; font-weight: 700;
+  font-size: 12px; font-weight: 600;
   color: var(--color-text-secondary);
 }
 .opt-text { font-size: 15px; color: var(--color-text-primary); }
@@ -595,7 +595,7 @@ onUnmounted(() => {
 .next-btn { min-width: 140px; }
 
 /* ── 动画 ───────────────────────────────────────────────────── */
-.slide-fade-enter-active, .slide-fade-leave-active { transition: all 0.3s ease; }
+.slide-fade-enter-active, .slide-fade-leave-active { transition: opacity 0.3s ease, transform 0.3s ease; }
 .slide-fade-enter-from { opacity: 0; transform: translateX(30px); }
 .slide-fade-leave-to   { opacity: 0; transform: translateX(-30px); }
 .fade-enter-active, .fade-leave-active { transition: opacity 0.25s; }
@@ -628,13 +628,13 @@ onUnmounted(() => {
   position: absolute; inset: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
 }
-.ring-score { font-size: 36px; font-weight: 700; color: var(--color-accent-gold); }
+.ring-score { font-size: 36px; font-weight: 600; color: var(--color-accent-gold); }
 .ring-unit  { font-size: 13px; color: var(--color-text-secondary); }
 
 /* 统计 */
 .result-stats { display: flex; gap: 32px; }
 .stat-item { text-align: center; }
-.stat-val { font-size: 28px; font-weight: 700; color: var(--color-text-primary); }
+.stat-val { font-size: 28px; font-weight: 600; color: var(--color-text-primary); }
 .stat-key { font-size: 12px; color: var(--color-text-secondary); margin-top: 4px; }
 .green { color: #2ecc71 !important; }
 .red   { color: var(--color-accent-red) !important; }
@@ -654,7 +654,7 @@ onUnmounted(() => {
 .review-badge {
   width: 20px; height: 20px; flex-shrink: 0;
   border-radius: 50%; display: flex; align-items: center; justify-content: center;
-  font-size: 11px; font-weight: 700;
+  font-size: 11px; font-weight: 600;
 }
 .review-badge.right { background: rgba(39,174,96,0.2); color: #2ecc71; }
 .review-badge.wrong { background: rgba(192,57,43,0.2); color: var(--color-accent-red); }
@@ -681,7 +681,7 @@ onUnmounted(() => {
 .rank-badge {
   display: inline-flex; align-items: center; justify-content: center;
   width: 28px; height: 28px; border-radius: 50%;
-  font-size: 12px; font-weight: 700;
+  font-size: 12px; font-weight: 600;
   background: var(--color-border); color: var(--color-text-secondary);
 }
 .rank-1 { background: #c9a84c; color: #fff; }

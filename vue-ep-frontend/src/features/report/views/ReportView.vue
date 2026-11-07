@@ -20,7 +20,7 @@
     </div>
 
     <div v-else-if="!report && !generating" class="report-empty">
-      <div class="empty-icon">📋</div>
+      <div class="empty-icon" aria-hidden="true">报</div>
       <p>暂无报告，点击右上角生成</p>
       <p class="empty-sub">需先有对话、答题或打卡记录</p>
     </div>

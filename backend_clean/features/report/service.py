@@ -199,7 +199,7 @@ def build_report_payload(user_id: int, username: str) -> dict:
                 'overview': f'{username}，你已开启非遗研学之旅。',
                 'knowledge': f'已完成 {len(data["quiz_stats"])} 次闯关答题。',
                 'footprint': f'已打卡 {len(data["checkin_sites"])} 处文化地标。',
-                'recommendation': '建议继续探索地图上的非遗地标，并向星火向导提问。',
+                'recommendation': '可继续查看地图非遗地标，或向星火向导提问。',
                 'keywords': ['非遗', '传承', '探索', '研学', '文化'],
                 'generated_at': datetime.now().strftime('%Y-%m-%d %H:%M'),
                 'stats': {

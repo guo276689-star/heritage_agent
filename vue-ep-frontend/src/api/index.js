@@ -3,7 +3,8 @@
  */
 import axios from 'axios'
 import router from '@/core/router'
-import { ensureClientPublicIp, clearClientPublicIpCache } from '@/features/map/utils/clientIp'
+// # 已注释：地图定位不再依赖公网 IP
+// import { ensureClientPublicIp, clearClientPublicIpCache } from '@/features/map/utils/clientIp'
 
 const api = axios.create({
   baseURL: '/api',
@@ -11,19 +12,9 @@ const api = axios.create({
   timeout: 30000
 })
 
-const IP_LOCATION_PATHS = ['/default_local', '/get_location']
-
-api.interceptors.request.use(async (config) => {
-  const url = config.url || ''
-  if (IP_LOCATION_PATHS.some((p) => url === p || url.endsWith(p))) {
-    const ip = await ensureClientPublicIp()
-    if (ip) {
-      config.headers = config.headers || {}
-      config.headers['X-Client-Public-IP'] = ip
-    }
-  }
-  return config
-})
+// # 已注释：不再给 default_local / get_location 附加 X-Client-Public-IP
+// const IP_LOCATION_PATHS = ['/default_local', '/get_location']
+// api.interceptors.request.use(async (config) => { ... ensureClientPublicIp ... })
 
 api.interceptors.response.use(
   res => res,
@@ -43,15 +34,33 @@ export const register = (username, password) => api.post('/register', { username
 export const logout   = ()                   => api.get('/logout')
 
 // ── 地图 ────────────────────────────────────────────────────
-export async function getDefaultLocal(forceIp = false) {
-  if (forceIp) clearClientPublicIpCache()
-  await ensureClientPublicIp(forceIp)
-  return api.get('/default_local')
+/**
+ * 仅浏览器精确位置：必须带 lng/lat。
+ * IP 头 / 无坐标请求已停用。
+ */
+export async function getDefaultLocal(forceIp = false, coords = null) {
+  // # 已注释：不再查询/传递公网 IP
+  // if (forceIp) clearClientPublicIpCache()
+  // await ensureClientPublicIp(forceIp)
+  if (coords?.lng == null || coords?.lat == null) {
+    const err = new Error('缺少浏览器精确坐标，已关闭 IP 定位')
+    err.code = 'GPS_REQUIRED'
+    return Promise.reject(err)
+  }
+  const params = { lng: coords.lng, lat: coords.lat }
+  console.info('[API] default_local 仅 GPS', params)
+  return api.get('/default_local', { params })
 }
-export async function getIpLocation(forceIp = false) {
-  if (forceIp) clearClientPublicIpCache()
-  await ensureClientPublicIp(forceIp)
-  return api.get('/get_location')
+export async function getIpLocation(forceIp = false, coords = null) {
+  // # 已注释：IP 定位
+  // if (forceIp) clearClientPublicIpCache()
+  // await ensureClientPublicIp(forceIp)
+  if (coords?.lng == null || coords?.lat == null) {
+    const err = new Error('缺少浏览器精确坐标')
+    err.code = 'GPS_REQUIRED'
+    return Promise.reject(err)
+  }
+  return api.get('/get_location', { params: { lng: coords.lng, lat: coords.lat } })
 }
 
 /** Agent / 对话带参跳转：按城市+关键词搜索地图标点 */
@@ -110,14 +119,15 @@ function postChatStream(body) {
   })
 }
 
-export const streamChat = (message, session_id) =>
-  postChatStream({ message, session_id })
+/** @param {object} [geo] 可选浏览器 GPS：{ lng, lat, city, citycode } */
+export const streamChat = (message, session_id, geo = null) =>
+  postChatStream({ message, session_id, ...(geo || {}) })
 
-export const streamChatAudio = (audio_b64, session_id) =>
-  postChatStream({ audio: audio_b64, session_id })
+export const streamChatAudio = (audio_b64, session_id, geo = null) =>
+  postChatStream({ audio: audio_b64, session_id, ...(geo || {}) })
 
-export const streamChatImage = (image, session_id, message = '') =>
-  postChatStream({ image, message, session_id })
+export const streamChatImage = (image, session_id, message = '', geo = null) =>
+  postChatStream({ image, message, session_id, ...(geo || {}) })
 
 /** 独立语音转文字（识图/焕新/答题页复用） */
 export const transcribeAudio = (audio_b64) =>

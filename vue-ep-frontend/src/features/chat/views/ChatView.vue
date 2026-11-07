@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="page-chat">
 
     <!-- 会话列表侧栏 -->
@@ -45,14 +45,23 @@
     <!-- 聊天主区 -->
     <div class="chat-main">
 
+      <!-- 本会话研学目标（会话记忆） -->
+      <div v-if="sessionMemory?.goal" class="session-goal-bar">
+        <span class="goal-dot" aria-hidden="true"></span>
+        <span class="goal-text">{{ sessionMemory.goal }}</span>
+        <span v-if="sessionMemory.stops?.length" class="goal-stops">
+          · {{ sessionMemory.stops.slice(0, 3).join(' → ') }}
+        </span>
+      </div>
+
       <!-- 消息列表 -->
       <div class="messages-area" ref="messagesRef" @click="onMessagesClick">
         <!-- 欢迎语 -->
         <div v-if="!messages.length && !currentSessionId" class="welcome-screen">
-          <div class="welcome-icon">🏮</div>
-          <h3>您好，我是非遗星火向导</h3>
-          <p>我可以为您解答非遗文化相关的一切问题，支持文字与语音两种交互方式。</p>
-          <p style="margin-top:8px;">请先在左侧 <strong style="color:var(--color-accent-teal)">新建对话</strong> 开始探索。</p>
+          <div class="welcome-icon" aria-hidden="true">遗</div>
+          <h3>非遗星火向导</h3>
+          <p>可问非遗百科、地标与图谱，支持文字和语音。</p>
+          <p style="margin-top:8px;">请先在左侧 <strong style="color:var(--color-accent-teal)">新建对话</strong>。</p>
         </div>
 
         <template v-for="(msg, idx) in messages" :key="idx">
@@ -69,7 +78,7 @@
 
           <!-- AI 消息 -->
           <div v-else class="message ai-msg">
-            <div class="msg-avatar ai-avatar-icon">🏮</div>
+            <div class="msg-avatar ai-avatar-icon" aria-hidden="true">遗</div>
             <div class="msg-content">
               <div class="msg-bubble ai-bubble">
                 <div v-html="renderAgentMessageHtml(msg.content)"></div>
@@ -88,14 +97,14 @@
         <!-- Agent 工具执行步骤 -->
         <div v-if="agentSteps.length" class="agent-steps">
           <div v-for="(step, i) in agentSteps" :key="i" class="agent-step" :class="{ done: step.done }">
-            <span class="step-icon">{{ step.done ? '✓' : '○' }}</span>
+            <span class="step-icon">{{ step.done ? '完成' : '…' }}</span>
             <span>{{ step.label }}</span>
           </div>
         </div>
 
         <!-- 流式输出气泡 -->
         <div v-if="streamingText !== null" class="message ai-msg">
-          <div class="msg-avatar ai-avatar-icon">🏮</div>
+          <div class="msg-avatar ai-avatar-icon" aria-hidden="true">遗</div>
           <div class="msg-bubble ai-bubble streaming-bubble">
             <span v-html="renderAgentMessageHtml(streamingText)"></span>
             <img v-if="streamArtUrl" :src="streamArtUrl" class="msg-art-img" alt="焕新作品" />
@@ -165,10 +174,37 @@ import {
 import { readChatStream, toolStepLabel } from '@/features/chat/utils/chatStream'
 import { renderAgentMessageHtml } from '@/features/chat/utils/suggestLinks'
 import { useMapStore } from '@/features/map/stores/mapStore'
+import { getBrowserPreciseLocation } from '@/features/map/utils/browserGps'
 
 const authStore = useAuthStore()
 const router = useRouter()
 const mapStore = useMapStore()
+
+/** 对话附带浏览器 GPS（优先用地图页缓存，避免每次弹权限） */
+async function resolveChatGeo() {
+  const cached = mapStore.lastGps
+  if (cached?.lng != null && cached?.lat != null && Date.now() - (cached.ts || 0) < 10 * 60 * 1000) {
+    return {
+      lng: cached.lng,
+      lat: cached.lat,
+      city: cached.city || undefined,
+      citycode: cached.citycode || undefined,
+    }
+  }
+  try {
+    const { coords } = await getBrowserPreciseLocation({
+      timeoutMs: 6000,
+      maximumAge: 120000,
+    })
+    if (coords?.lng != null && coords?.lat != null) {
+      mapStore.setLastGps(coords)
+      return { lng: coords.lng, lat: coords.lat }
+    }
+  } catch {
+    /* 无定位时 Agent 仍可按城市检索 */
+  }
+  return null
+}
 
 /** 最近一次 Agent 地图搜索（跳转 /map 时 query 兜底） */
 const lastAgentMapHint = ref({ city: '', keyword: '' })
@@ -178,6 +214,7 @@ const editingSessionId = ref(null)
 const editingTitle     = ref('')
 const currentSessionId = ref(null)
 const messages         = ref([])
+const sessionMemory    = ref(null)  // { goal, theme, city, stops }
 const inputText        = ref('')
 const sending          = ref(false)
 const streamingText    = ref(null)
@@ -211,6 +248,7 @@ async function createNewSession() {
   creatingSession.value = true
   try {
     const res = await createSession()
+    sessionMemory.value = null
     await loadSessions()
     await switchSession(res.data.session_id)
   } catch { ElMessage.error('创建会话失败') }
@@ -220,9 +258,11 @@ async function createNewSession() {
 async function switchSession(sid) {
   currentSessionId.value = sid
   messages.value = []
+  sessionMemory.value = null
   try {
     const res = await getSessionHistory(sid)
     messages.value = res.data.data || []
+    sessionMemory.value = res.data.memory || null
     await scrollBottom()
   } catch { /* silent */ }
 }
@@ -308,15 +348,15 @@ function syncAgentMarkersToMapStore(event) {
     return
   }
   const tool = event.tool
-  if (tool === 'search_places') {
-    const city = data.city || '广州市'
-    const keyword = data.keyword || ''
+  if (tool === 'search_places' || tool === 'plan_study_tour') {
+    const city = data.city || ''
+    const keyword = data.keyword || data.theme || ''
     mapStore.pushMarkersFromAgent(data.markers, city, keyword)
     lastAgentMapHint.value = { city, keyword }
     return
   }
   if (tool === 'identify_image') {
-    const city = data.city || '广州市'
+    const city = data.city || ''
     mapStore.pushMarkersFromAgent(data.markers, city, '')
     lastAgentMapHint.value = { city, keyword: '' }
   }
@@ -336,6 +376,14 @@ function handleAgentEvent(event, ctx) {
       messages.value = [...messages.value]
     }
     ctx.failed = true
+    return
+  }
+  if (event.type === 'trajectory') {
+    // 后端轨迹日志事件：不打断步骤条（答辩可说明有 trajectory 可观测）
+    return
+  }
+  if (event.type === 'session_memory') {
+    sessionMemory.value = event.memory || null
     return
   }
   if (event.type === 'thinking') {
@@ -399,9 +447,10 @@ async function send(text) {
 
   const ctx = { accumulated: '', failed: false, artUrl: null }
   try {
+    const geo = await resolveChatGeo()
     const res = img
-      ? await streamChatImage(img, currentSessionId.value, text)
-      : await streamChat(text, currentSessionId.value)
+      ? await streamChatImage(img, currentSessionId.value, text, geo)
+      : await streamChat(text, currentSessionId.value, geo)
     await consumeChatStream(res, ctx)
     if (!ctx.failed && ctx.accumulated) {
       messages.value.push({
@@ -425,7 +474,7 @@ async function send(text) {
 }
 
 async function sendAudio(audioB64) {
-  const placeholderMsg = { role: 'user', content: '🎤 识别中…', _isAudio: true }
+  const placeholderMsg = { role: 'user', content: '识别中…', _isAudio: true }
   messages.value.push(placeholderMsg)
   await scrollBottom()
   sending.value = true
@@ -433,7 +482,8 @@ async function sendAudio(audioB64) {
 
   const ctx = { accumulated: '', failed: false, placeholderMsg }
   try {
-    const res = await streamChatAudio(audioB64, currentSessionId.value)
+    const geo = await resolveChatGeo()
+    const res = await streamChatAudio(audioB64, currentSessionId.value, geo)
     await consumeChatStream(res, ctx)
     if (!ctx.failed && ctx.accumulated) {
       messages.value.push({ role: 'assistant', content: ctx.accumulated })
@@ -635,7 +685,7 @@ function onMessagesClick(e) {
 .session-item {
   display: flex; align-items: center; gap: 8px;
   padding: 9px 10px; border-radius: var(--radius-sm);
-  cursor: pointer; transition: all 0.15s;
+  cursor: pointer; transition: color 0.15s, background-color 0.15s;
   position: relative;
 }
 .session-item:hover { background: var(--color-bg-hover); }
@@ -660,6 +710,30 @@ function onMessagesClick(e) {
 /* 聊天主区 */
 .chat-main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 
+.session-goal-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--color-border);
+  background: rgba(61, 158, 140, 0.08);
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+.goal-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--color-accent-teal);
+  flex-shrink: 0;
+}
+.goal-text { color: var(--color-accent-teal); font-weight: 600; }
+.goal-stops {
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .messages-area {
   flex: 1; overflow-y: auto; padding: 20px;
   display: flex; flex-direction: column; gap: 16px;
@@ -668,7 +742,7 @@ function onMessagesClick(e) {
 .welcome-screen {
   margin: auto; text-align: center; max-width: 360px;
 }
-.welcome-icon { font-size: 48px; margin-bottom: 16px; }
+.welcome-icon { font-family: var(--font-serif); font-size: 28px; margin-bottom: 16px; color: var(--color-accent-gold); }
 .welcome-screen h3 { font-family: var(--font-serif); font-size: 18px; color: var(--color-text-primary); margin-bottom: 10px; }
 .welcome-screen p { font-size: 13px; color: var(--color-text-muted); line-height: 1.7; }
 
@@ -681,10 +755,10 @@ function onMessagesClick(e) {
   display: flex; align-items: center; justify-content: center;
   font-size: 14px; flex-shrink: 0;
 }
-.ai-avatar-icon { background: rgba(61,158,140,0.15); font-size: 18px; }
+.ai-avatar-icon { background: rgba(61,158,140,0.15); font-family: var(--font-serif); font-size: 15px; color: var(--color-accent-teal); }
 .user-avatar-icon {
   background: linear-gradient(135deg, var(--color-accent-gold), #a88030);
-  color: #fff; font-family: var(--font-serif); font-size: 14px; font-weight: 700;
+  color: #fff; font-family: var(--font-serif); font-size: 14px; font-weight: 600;
 }
 
 .msg-content { display: flex; flex-direction: column; gap: 4px; }
