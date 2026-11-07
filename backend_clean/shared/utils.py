@@ -1,30 +1,29 @@
-# utils.py
-# 修复：
-#   1. 删除所有注释掉的废弃代码
-#   2. 删除 get_retrieved_context 中重复的、永不执行的 debug 代码块
-#   3. 删除 stream_chat_with_llm 中调试用的 print，改为 logging
-#   4. get_markers_from_amap 支持 heritage_keyword 参数，加 citylimit 强制限城
+"""共享工具层。
 
+按职责分为：星火对话/语音、图像与视频理解、高德地图检索、
+知识图谱 RAG、数字焕新（视觉识别 + 文生图）等。
+"""
+
+import _thread as thread
 import base64
-import json
-import re
 import hashlib
 import hmac
-import ssl
-import ipaddress
-import os
-import requests
-import uuid
-import queue
-import _thread as thread
-import logging
-import time
 import io
+import ipaddress
+import json
+import logging
+import os
+import queue
+import re
+import ssl
+import time
+import uuid
 from datetime import datetime
 from time import mktime
-from urllib.parse import urlparse, urlencode
+from urllib.parse import urlencode, urlparse
 from wsgiref.handlers import format_date_time
 
+import requests
 import websocket
 
 from core.config import Config
@@ -40,6 +39,7 @@ _rag_instance = None
 # ================================================================
 
 def create_auth_url(request_url, api_key, api_secret, path):
+    """生成讯飞 WebSocket 接口的 HMAC-SHA256 鉴权 URL。"""
     url    = urlparse(request_url)
     date   = format_date_time(mktime(datetime.now().timetuple()))
     sig_origin = f'host: {url.netloc}\ndate: {date}\nGET {path} HTTP/1.1'
@@ -387,8 +387,7 @@ def stream_chat_with_llm(context):
     text, err = _spark_chat_once(context, temperature=0.5, max_tokens=2048)
     if err:
         return
-    for char in text or '':
-        yield char
+    yield from (text or '')
 
 
 # ================================================================
@@ -687,9 +686,9 @@ def strip_thinking_text(text: str) -> str:
     """移除视觉/推理模型输出中的 <think> 思考段与 <answer> 包装标签。"""
     if not text:
         return ''
-    cleaned = re.sub(r'<think\b[^>]*>.*?</think\s*>', '', text, flags=re.S | re.I)
-    cleaned = re.sub(r'<think\b[^>]*>.*$', '', cleaned, flags=re.S | re.I)
-    cleaned = re.sub(r'</?answer\b[^>]*>', '', cleaned, flags=re.I)
+    cleaned = re.sub(r'<think\b[^>]*>.*?</think\s*>', '', text, flags=re.DOTALL | re.IGNORECASE)
+    cleaned = re.sub(r'<think\b[^>]*>.*$', '', cleaned, flags=re.DOTALL | re.IGNORECASE)
+    cleaned = re.sub(r'</?answer\b[^>]*>', '', cleaned, flags=re.IGNORECASE)
     return cleaned.strip()
 
 
@@ -1040,7 +1039,7 @@ def _amap_around_search(lng, lat, keywords: str, radius: int = 5000, offset: int
 
 def _haversine_m(lng1, lat1, lng2, lat2) -> float:
     """两点球面距离（米）。"""
-    from math import radians, sin, cos, asin, sqrt
+    from math import asin, cos, radians, sin, sqrt
     try:
         lon1, la1, lon2, la2 = map(float, (lng1, lat1, lng2, lat2))
     except (TypeError, ValueError):
@@ -1650,6 +1649,7 @@ def resolve_amap_ip_location(client_ip=None):
 
 
 def get_amap_location(client_ip=None):
+    """兼容旧接口：仅返回 IP 定位得到的城市名。"""
     return resolve_amap_ip_location(client_ip)['city']
 
 
@@ -1658,6 +1658,7 @@ def get_amap_location(client_ip=None):
 # ================================================================
 
 def get_tts_audio(text):
+    """调用讯飞 TTS 合成语音，返回音频字节数据。"""
     print(f'[TTS] 开始合成，文本长度={len(text)}，前50字: {text[:50]}', flush=True)
     q = queue.Queue()
     done = [False]
@@ -1984,6 +1985,7 @@ def execute_zhipu_art_generation(prompt, b64_img=None, on_progress=None):
 # ================================================================
 
 def get_retrieved_context(query):
+    """向量 RAG 检索：返回与 query 相关的非遗百科上下文文本。"""
     global _rag_instance
     try:
         if _rag_instance is None:

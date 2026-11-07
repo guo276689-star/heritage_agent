@@ -129,6 +129,14 @@ python app.py
 # http://localhost:5000
 ```
 
+代码规范检查（开发可选）：
+
+```bash
+cd backend_clean
+pip install -r requirements-dev.txt
+ruff check .
+```
+
 **数据准备（首次）：**
 
 ```bash
@@ -415,13 +423,21 @@ python app.py
 
 ---
 
-## 单元测试
+## 单元测试与代码规范
 
-不依赖讯飞 API 的解析逻辑：
+单元测试不依赖讯飞/智谱外网：
 
 ```bash
 cd backend_clean
-python -m unittest discover -s tests -v
+python -m unittest discover -s tests -t . -v
+```
+
+代码规范检查（ruff，配置见 `backend_clean/pyproject.toml`）：
+
+```bash
+cd backend_clean
+pip install -r requirements-dev.txt
+ruff check .
 ```
 
 覆盖：`features/agent/parse.py`（含 `normalize_agent_suggest_links`、`infer_suggest_path`、`enforce_suggest_path`）、`features/graph/nodes.py`、`tests/test_agent_engine.py`（推荐路径场景）。

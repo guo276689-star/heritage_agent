@@ -1,5 +1,5 @@
-# config.py
-# 所有敏感凭证只从 backend_clean/.env 读取，本文件不写真实密钥。
+"""应用配置：统一从 backend_clean/.env 读取，不在代码中硬编码密钥。"""
+
 import os
 from pathlib import Path
 

@@ -2,6 +2,7 @@
 
 import json
 import logging
+
 import pymysql
 
 from core.config import Config
